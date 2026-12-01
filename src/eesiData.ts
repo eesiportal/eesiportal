@@ -1991,6 +1991,129 @@ function getGoogleMapsKey(): string {
   return String((import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY || "").trim();
 }
 
+function getGoogleMapId(): string {
+  const custom = String((import.meta as any).env?.VITE_GOOGLE_MAPS_MAP_ID || "").trim();
+  return custom || "DEMO_MAP_ID";
+}
+
+function canUseAdvancedMarkers(
+  map: google.maps.Map | null | undefined,
+  AdvancedMarkerElement?: typeof google.maps.marker.AdvancedMarkerElement
+): boolean {
+  if (!map || !AdvancedMarkerElement) return false;
+  try {
+    const caps = (map as any).getMapCapabilities?.();
+    return caps?.isAdvancedMarkersAvailable === true;
+  } catch {
+    return false;
+  }
+}
+
+function isAdvancedMarkerObj(marker: any): boolean {
+  if (!marker) return false;
+  try {
+    const Adv = (window as any).google?.maps?.marker?.AdvancedMarkerElement;
+    if (Adv && marker instanceof Adv) return true;
+  } catch {}
+  return typeof marker.setMap !== "function";
+}
+
+function removeMapMarker(marker: any): void {
+  if (!marker) return;
+  try {
+    if (isAdvancedMarkerObj(marker)) marker.map = null;
+    else marker.setMap?.(null);
+  } catch {}
+}
+
+function openMapInfoWindow(
+  infoWindow: google.maps.InfoWindow | null,
+  map: google.maps.Map | null,
+  marker: any
+): void {
+  if (!infoWindow || !map || !marker) return;
+  if (isAdvancedMarkerObj(marker)) {
+    infoWindow.open({ map, anchor: marker });
+  } else {
+    infoWindow.open(map, marker);
+  }
+}
+
+function upsertFlexibleMapPin(opts: {
+  existing?: any;
+  map: google.maps.Map;
+  capabilityMap?: google.maps.Map;
+  position: { lat: number; lng: number };
+  title: string;
+  content: HTMLElement;
+  zIndex?: number;
+  draggable?: boolean;
+  fallbackColor?: string;
+  fallbackLabel?: string;
+  AdvancedMarkerElement?: typeof google.maps.marker.AdvancedMarkerElement;
+}): { marker: any; created: boolean } {
+  const capMap = opts.capabilityMap || opts.map;
+  const useAdvanced = canUseAdvancedMarkers(capMap, opts.AdvancedMarkerElement);
+  const existing = opts.existing;
+
+  if (existing && isAdvancedMarkerObj(existing) === useAdvanced) {
+    if (useAdvanced) {
+      existing.map = opts.map;
+      existing.position = opts.position;
+      existing.title = opts.title;
+      existing.content = opts.content;
+      if (opts.zIndex !== undefined) existing.zIndex = opts.zIndex;
+    } else {
+      existing.setMap?.(opts.map);
+      existing.setPosition?.(opts.position);
+      existing.setTitle?.(opts.title);
+      if (opts.zIndex !== undefined) existing.setZIndex?.(opts.zIndex);
+    }
+    return { marker: existing, created: false };
+  }
+
+  if (existing) removeMapMarker(existing);
+
+  if (useAdvanced && opts.AdvancedMarkerElement) {
+    const advOpts: any = {
+      map: opts.map,
+      position: opts.position,
+      title: opts.title,
+      content: opts.content,
+    };
+    if (opts.zIndex !== undefined) advOpts.zIndex = opts.zIndex;
+    if (opts.draggable) advOpts.gmpDraggable = true;
+    return { marker: new opts.AdvancedMarkerElement(advOpts), created: true };
+  }
+
+  const classicOpts: any = {
+    map: opts.map,
+    position: opts.position,
+    title: opts.title,
+    draggable: Boolean(opts.draggable),
+  };
+  if (opts.zIndex !== undefined) classicOpts.zIndex = opts.zIndex;
+  if (opts.fallbackLabel) {
+    classicOpts.label = {
+      text: opts.fallbackLabel,
+      color: "#ffffff",
+      fontWeight: "800",
+      fontSize: "11px",
+    };
+  }
+  if (opts.fallbackColor) {
+    classicOpts.icon = {
+      path: google.maps.SymbolPath.CIRCLE,
+      scale: opts.fallbackLabel && opts.fallbackLabel.length > 1 ? 14 : 11,
+      fillColor: opts.fallbackColor,
+      fillOpacity: 1,
+      strokeColor: "#ffffff",
+      strokeWeight: 2,
+    };
+  }
+  return { marker: new google.maps.Marker(classicOpts), created: true };
+}
+
 async function loadGoogleMapsLibraries(): Promise<{
   Map: typeof google.maps.Map;
   InfoWindow: typeof google.maps.InfoWindow;
@@ -2009,7 +2132,12 @@ async function loadGoogleMapsLibraries(): Promise<{
     throw new Error("Google Maps API key (VITE_GOOGLE_MAPS_API_KEY) is not configured.");
   }
   if (!mapsConfigured) {
-    setOptions({ key: apiKey, v: "weekly" });
+    setOptions({
+      key: apiKey,
+      v: "weekly",
+      region: "PH",
+      mapIds: [getGoogleMapId()],
+    });
     mapsConfigured = true;
   }
   const [mapsLib, markerLib, coreLib, placesLib, routesLib, geometryLib] = await Promise.all([
@@ -2073,7 +2201,7 @@ function createLiveEmployeeMarker(
   fresh: boolean,
   AdvancedMarkerElement?: typeof google.maps.marker.AdvancedMarkerElement
 ): { marker: any; isAdvanced: boolean } {
-  if (AdvancedMarkerElement) {
+  if (canUseAdvancedMarkers(map, AdvancedMarkerElement) && AdvancedMarkerElement) {
     try {
       const adv = new AdvancedMarkerElement({
         map,
@@ -2089,6 +2217,14 @@ function createLiveEmployeeMarker(
     position,
     title: name,
     label: { text: (name.trim()[0] || "M").toUpperCase(), color: "#ffffff", fontWeight: "700" },
+    icon: {
+      path: google.maps.SymbolPath.CIRCLE,
+      scale: 13,
+      fillColor: fresh ? "#22c55e" : "#64748b",
+      fillOpacity: 1,
+      strokeColor: "#ffffff",
+      strokeWeight: 2,
+    },
   });
   return { marker: classic, isAdvanced: false };
 }
@@ -2438,7 +2574,7 @@ async function ensureLiveMap(): Promise<google.maps.Map | null> {
   liveMapInstance = new Map(el, {
     center: { lat: 12.8797, lng: 121.774 },
     zoom: 6,
-    mapId: "DEMO_MAP_ID",
+    mapId: getGoogleMapId(),
     mapTypeId: initialType,
     mapTypeControl: false,
     streetViewControl: false,
@@ -2733,8 +2869,7 @@ export async function loadLiveMap(opts: { fit?: boolean } = {}): Promise<void> {
 
     for (const [id, entry] of liveMarkers) {
       if (!seen.has(id)) {
-        if (entry.isAdvanced) entry.marker.map = null;
-        else entry.marker.setMap?.(null);
+        removeMapMarker(entry.marker);
         liveMarkers.delete(id);
       }
     }
@@ -2777,12 +2912,12 @@ export async function loadLiveMap(opts: { fit?: boolean } = {}): Promise<void> {
 
 let siteMapInstance: google.maps.Map | null = null;
 let siteMapContainerEl: HTMLElement | null = null;
-let siteMapMarker: google.maps.marker.AdvancedMarkerElement | null = null;
-let siteOriginMarker: google.maps.marker.AdvancedMarkerElement | null = null;
+let siteMapMarker: any = null;
+let siteOriginMarker: any = null;
 let siteMapInfoWindow: google.maps.InfoWindow | null = null;
 let siteMapPolylines: google.maps.Polyline[] = [];
 let siteMarkerClusterer: MarkerClusterer | null = null;
-let siteClusterMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
+let siteClusterMarkers: any[] = [];
 let siteLastClusterArgs: { excludeSiteId?: string | null; fitAll?: boolean } | null = null;
 let siteLastDestPos: { lat: number; lng: number } | null = null;
 let siteLastRouteBounds: google.maps.LatLngBounds | null = null;
@@ -2856,7 +2991,7 @@ async function ensureSiteMapInstance(containerId: string) {
     siteMapInstance = new libs.Map(container, {
       center: { lat: 10.3157, lng: 123.8854 },
       zoom: 12,
-      mapId: "DEMO_MAP_ID",
+      mapId: getGoogleMapId(),
       mapTypeId: runtime.siteMapLayer === "satellite" ? "hybrid" : "roadmap",
       mapTypeControl: false,
       streetViewControl: false,
@@ -2892,7 +3027,7 @@ function clearSiteClusterLayer(): void {
     siteMarkerClusterer = null;
   }
   siteClusterMarkers.forEach(m => {
-    try { m.map = null; } catch {}
+    removeMapMarker(m);
   });
   siteClusterMarkers = [];
 }
@@ -2948,19 +3083,34 @@ export async function renderClusteredSiteMarkers(opts: {
 
   const bounds = new LatLngBounds();
   const cities = new Set<string>();
-  const clusterMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
+  const clusterMarkers: any[] = [];
+  const useAdvanced = canUseAdvancedMarkers(siteMapInstance, AdvancedMarkerElement);
 
   targetSites.forEach(site => {
     const pos = { lat: Number(site.latitude), lng: Number(site.longitude) };
     bounds.extend(pos);
     if (site.city) cities.add(String(site.city).trim().toLowerCase());
     const isSelected = Boolean(runtime.selectedSiteId && String(site.id) === String(runtime.selectedSiteId));
-    const marker = new AdvancedMarkerElement({
-      map: runtime.siteMapClusterEnabled ? undefined : siteMapInstance!,
-      position: pos,
-      title: String(site.name || "Work Site"),
-      content: buildSitePinElement(String(site.name || "Work Site"), isSelected),
-    });
+    const marker: any = useAdvanced
+      ? new AdvancedMarkerElement({
+          map: runtime.siteMapClusterEnabled ? undefined : siteMapInstance!,
+          position: pos,
+          title: String(site.name || "Work Site"),
+          content: buildSitePinElement(String(site.name || "Work Site"), isSelected),
+        })
+      : new google.maps.Marker({
+          map: runtime.siteMapClusterEnabled ? undefined : siteMapInstance!,
+          position: pos,
+          title: String(site.name || "Work Site"),
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE,
+            scale: isSelected ? 10 : 8,
+            fillColor: isSelected ? "#1e6cf2" : "#0ea5e9",
+            fillOpacity: 1,
+            strokeColor: "#ffffff",
+            strokeWeight: 2,
+          },
+        });
     const dist = runtime.siteDistances[String(site.id)];
     const distLine = dist?.status === "ready" && dist.distanceText
       ? `<div style="margin-top:3px;color:#15803d;font-weight:700;">🚗 ${esc(dist.distanceText)}${dist.durationText ? ` · ${esc(dist.durationText)}` : ""}</div>`
@@ -2980,7 +3130,7 @@ export async function renderClusteredSiteMarkers(opts: {
     marker.addListener("click", () => {
       if (!siteMapInstance || !siteMapInfoWindow) return;
       siteMapInfoWindow.setContent(infoHtml);
-      siteMapInfoWindow.open({ map: siteMapInstance, anchor: marker });
+      openMapInfoWindow(siteMapInfoWindow, siteMapInstance, marker);
     });
     clusterMarkers.push(marker);
   });
@@ -2995,11 +3145,25 @@ export async function renderClusteredSiteMarkers(opts: {
       algorithm: new SuperClusterAlgorithm({ radius: 68, maxZoom: 15 }),
       renderer: {
         render: ({ count, position }) =>
-          new AdvancedMarkerElement({
-            position,
-            content: buildSiteClusterBadgeElement(count),
-            zIndex: 1000 + count,
-          }),
+          useAdvanced
+            ? new AdvancedMarkerElement({
+                position,
+                content: buildSiteClusterBadgeElement(count),
+                zIndex: 1000 + count,
+              })
+            : new google.maps.Marker({
+                position,
+                label: { text: String(count), color: "#ffffff", fontWeight: "800", fontSize: count >= 100 ? "11px" : "13px" },
+                zIndex: 1000 + count,
+                icon: {
+                  path: google.maps.SymbolPath.CIRCLE,
+                  scale: count >= 10 ? 21 : 18,
+                  fillColor: "#1e6cf2",
+                  fillOpacity: 1,
+                  strokeColor: "#ffffff",
+                  strokeWeight: 3,
+                },
+              }),
       },
     });
   }
@@ -3039,8 +3203,8 @@ export async function openAllSitesClusteredMap(): Promise<void> {
   lastSiteMapArgs = null;
   siteLastDestPos = null;
   clearSiteMapPolylines();
-  if (siteMapMarker) siteMapMarker.map = null;
-  if (siteOriginMarker) siteOriginMarker.map = null;
+  removeMapMarker(siteMapMarker);
+  removeMapMarker(siteOriginMarker);
 
   try {
     initSiteMapControls();
@@ -3154,7 +3318,7 @@ export function centerSiteMapOnSelected(): void {
   siteMapInstance.setCenter(siteLastDestPos);
   siteMapInstance.setZoom(16);
   if (siteMapInfoWindow && siteMapMarker) {
-    siteMapInfoWindow.open({ map: siteMapInstance, anchor: siteMapMarker });
+    openMapInfoWindow(siteMapInfoWindow, siteMapInstance, siteMapMarker);
   }
 }
 
@@ -3952,7 +4116,7 @@ export async function openSiteGoogleMap(
     const originCoords = await originPromise;
 
     if (!resolved) {
-      if (siteMapMarker) siteMapMarker.map = null;
+      removeMapMarker(siteMapMarker);
       siteLastDestPos = null;
       if (statusEl) {
         statusEl.textContent = placeErrorMsg
@@ -3990,21 +4154,16 @@ export async function openSiteGoogleMap(
       }
     });
 
-    if (!siteMapMarker) {
-      siteMapMarker = new AdvancedMarkerElement({
-        map: siteMapInstance,
-        position: destPos,
-        title: resolved.displayName || siteTitle,
-        content: buildSitePinElement(resolved.displayName || siteTitle, true),
-        zIndex: 999,
-      });
-    } else {
-      siteMapMarker.map = siteMapInstance;
-      siteMapMarker.position = destPos;
-      siteMapMarker.title = resolved.displayName || siteTitle;
-      siteMapMarker.content = buildSitePinElement(resolved.displayName || siteTitle, true);
-      siteMapMarker.zIndex = 999;
-    }
+    siteMapMarker = upsertFlexibleMapPin({
+      existing: siteMapMarker,
+      map: siteMapInstance,
+      position: destPos,
+      title: resolved.displayName || siteTitle,
+      content: buildSitePinElement(resolved.displayName || siteTitle, true),
+      zIndex: 999,
+      fallbackColor: "#1e6cf2",
+      AdvancedMarkerElement,
+    }).marker;
 
     const infoContent =
       `<div style="font-size:13px;line-height:1.4;"><b>${esc(resolved.displayName || siteTitle)}</b>` +
@@ -4012,7 +4171,7 @@ export async function openSiteGoogleMap(
       `</div>`;
     if (siteMapInfoWindow) {
       siteMapInfoWindow.setContent(infoContent);
-      siteMapInfoWindow.open({ map: siteMapInstance, anchor: siteMapMarker });
+      openMapInfoWindow(siteMapInfoWindow, siteMapInstance, siteMapMarker);
     }
 
     const gmapsExternalUrl = originCoords
@@ -4030,7 +4189,7 @@ export async function openSiteGoogleMap(
       `</div>`;
 
     if (!originCoords) {
-      if (siteOriginMarker) siteOriginMarker.map = null;
+      removeMapMarker(siteOriginMarker);
       if (statusEl) {
         statusEl.textContent =
           (resolved.formattedAddress ? "📍 " + resolved.formattedAddress : "📍 " + (resolved.displayName || siteTitle)) +
@@ -4048,17 +4207,16 @@ export async function openSiteGoogleMap(
       return;
     }
 
-    if (!siteOriginMarker) {
-      siteOriginMarker = new AdvancedMarkerElement({
-        map: siteMapInstance,
-        position: originCoords,
-        title: "Your Current Location",
-        content: buildOriginPinElement(),
-      });
-    } else {
-      siteOriginMarker.map = siteMapInstance;
-      siteOriginMarker.position = originCoords;
-    }
+    siteOriginMarker = upsertFlexibleMapPin({
+      existing: siteOriginMarker,
+      map: siteMapInstance,
+      position: originCoords,
+      title: "Your Current Location",
+      content: buildOriginPinElement(),
+      fallbackColor: "#22c55e",
+      fallbackLabel: "YOU",
+      AdvancedMarkerElement,
+    }).marker;
 
     // Isolate route computation so routing issues (e.g. inter-island water crossings or traffic layer limits)
     // never break centering on the selected site.
@@ -4235,28 +4393,23 @@ export async function focusSiteMapCoordinates(
     }
   });
 
-  if (!siteMapMarker) {
-    siteMapMarker = new AdvancedMarkerElement({
-      map: siteMapInstance,
-      position: destPos,
-      title,
-      content: buildSitePinElement(title, true),
-      zIndex: 999,
-    });
-  } else {
-    siteMapMarker.map = siteMapInstance;
-    siteMapMarker.position = destPos;
-    siteMapMarker.title = title;
-    siteMapMarker.content = buildSitePinElement(title, true);
-    siteMapMarker.zIndex = 999;
-  }
+  siteMapMarker = upsertFlexibleMapPin({
+    existing: siteMapMarker,
+    map: siteMapInstance,
+    position: destPos,
+    title,
+    content: buildSitePinElement(title, true),
+    zIndex: 999,
+    fallbackColor: "#1e6cf2",
+    AdvancedMarkerElement,
+  }).marker;
 
   siteMapInfoWindow.setContent(
     `<div style="font-size:13px;line-height:1.4;"><b>${esc(title)}</b>` +
     (formattedAddress ? `<br><span>${esc(formattedAddress)}</span>` : "") +
     `</div>`
   );
-  siteMapInfoWindow.open({ map: siteMapInstance, anchor: siteMapMarker });
+  openMapInfoWindow(siteMapInfoWindow, siteMapInstance, siteMapMarker);
 
   const originCoords = await getCurrentOriginLatLng();
   const gmapsExternalUrl = originCoords
@@ -4264,7 +4417,7 @@ export async function focusSiteMapCoordinates(
     : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destPos.lat + "," + destPos.lng)}&travelmode=${runtime.siteMapTravelMode === "WALKING" ? "walking" : "driving"}`;
 
   if (!originCoords) {
-    if (siteOriginMarker) siteOriginMarker.map = null;
+    removeMapMarker(siteOriginMarker);
     if (statusEl) statusEl.textContent = `📍 ${formattedAddress || title} · Turn on GPS for live route`;
     if (dirBox) {
       dirBox.innerHTML =
@@ -4276,17 +4429,16 @@ export async function focusSiteMapCoordinates(
     return;
   }
 
-  if (!siteOriginMarker) {
-    siteOriginMarker = new AdvancedMarkerElement({
-      map: siteMapInstance,
-      position: originCoords,
-      title: "Your Current Location",
-      content: buildOriginPinElement(),
-    });
-  } else {
-    siteOriginMarker.map = siteMapInstance;
-    siteOriginMarker.position = originCoords;
-  }
+  siteOriginMarker = upsertFlexibleMapPin({
+    existing: siteOriginMarker,
+    map: siteMapInstance,
+    position: originCoords,
+    title: "Your Current Location",
+    content: buildOriginPinElement(),
+    fallbackColor: "#22c55e",
+    fallbackLabel: "YOU",
+    AdvancedMarkerElement,
+  }).marker;
 
   let route: any = null;
   try {
@@ -4608,7 +4760,7 @@ export function initSiteMapControls(): void {
 
 let addSiteMapInstance: google.maps.Map | null = null;
 let addSiteMapContainerEl: HTMLElement | null = null;
-let addSiteMarker: google.maps.marker.AdvancedMarkerElement | null = null;
+let addSiteMarker: any = null;
 let addSiteWired = false;
 let addSiteAddressTouched = false;
 let addSiteCoordsTouched = false;
@@ -4664,7 +4816,7 @@ export function resetAddSitePinPicker(): void {
   const st = $("addSitePinStatus");
   if (st) st.textContent = "Type a site name or address to auto-fill address & drop pin (tap or drag pin on map to adjust).";
   $("addSiteSearchResults")?.classList.add("hidden");
-  if (addSiteMarker) addSiteMarker.map = null;
+  removeMapMarker(addSiteMarker);
 }
 
 async function ensureAddSitePreviewMap(): Promise<{
@@ -4679,7 +4831,7 @@ async function ensureAddSitePreviewMap(): Promise<{
     addSiteMapInstance = new libs.Map(el, {
       center: { lat: 10.3157, lng: 123.8854 },
       zoom: 12,
-      mapId: "DEMO_MAP_ID",
+      mapId: getGoogleMapId(),
       mapTypeControl: false,
       streetViewControl: false,
       fullscreenControl: false,
@@ -4721,16 +4873,22 @@ async function setAddSitePinCoords(
       map.setCenter(pos);
       map.setZoom(opts.zoom || 16);
       const pinEl = buildSitePinElement(label, true);
-      if (!addSiteMarker) {
-        addSiteMarker = new AdvancedMarkerElement({
-          map,
-          position: pos,
-          title: label,
-          content: pinEl,
-          gmpDraggable: true,
-        });
+      const resPin = upsertFlexibleMapPin({
+        existing: addSiteMarker,
+        map,
+        position: pos,
+        title: label,
+        content: pinEl,
+        draggable: true,
+        fallbackColor: "#1e6cf2",
+        AdvancedMarkerElement,
+      });
+      addSiteMarker = resPin.marker;
+      if (resPin.created) {
         addSiteMarker.addListener("dragend", async () => {
-          const p = addSiteMarker?.position as any;
+          const p = isAdvancedMarkerObj(addSiteMarker)
+            ? (addSiteMarker?.position as any)
+            : (addSiteMarker?.getPosition?.() as any);
           const dLat = typeof p?.lat === "function" ? p.lat() : Number(p?.lat);
           const dLng = typeof p?.lng === "function" ? p.lng() : Number(p?.lng);
           if (Number.isFinite(dLat) && Number.isFinite(dLng)) {
@@ -4738,11 +4896,6 @@ async function setAddSitePinCoords(
             await setAddSitePinCoords({ lat: dLat, lng: dLng }, { reverseFillAddress: true, label: val("siteName").trim() || "New Work Site" });
           }
         });
-      } else {
-        addSiteMarker.map = map;
-        addSiteMarker.position = pos;
-        addSiteMarker.title = label;
-        addSiteMarker.content = pinEl;
       }
     }
   } catch {}

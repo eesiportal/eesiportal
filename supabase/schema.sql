@@ -1857,6 +1857,59 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.get_app_overview_counts() TO authenticated;
 
+/* 19. REALTIME QUERY SPEED INDEXES & ATOMIC LAUNCHER TAB TRACKING */
+CREATE INDEX IF NOT EXISTS idx_messages_thread_active_created
+  ON public.messages (thread_id, created_at DESC)
+  WHERE deleted_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_dtr_time_logs_user_mode_created
+  ON public.dtr_time_logs (user_id, mode, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_dtr_time_logs_work_date_created
+  ON public.dtr_time_logs (work_date DESC, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_pms_checklist_user_date
+  ON public.pms_checklist_records (user_id, checklist_date DESC, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_dtr_entries_user_work_date
+  ON public.dtr_entries (user_id, work_date DESC, created_at DESC);
+
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS double_swipe_drawer BOOLEAN NOT NULL DEFAULT TRUE;
+
+CREATE OR REPLACE FUNCTION public.record_launcher_tab_use(p_tab_key TEXT)
+RETURNS TEXT[]
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_clean TEXT := LEFT(TRIM(COALESCE(p_tab_key, '')), 64);
+  v_next TEXT[];
+BEGIN
+  IF v_uid IS NULL OR v_clean = '' THEN
+    RETURN ARRAY[]::TEXT[];
+  END IF;
+
+  INSERT INTO public.user_launcher_prefs (user_id, recent_tabs, double_swipe_drawer, updated_at)
+  VALUES (v_uid, ARRAY[v_clean], TRUE, NOW())
+  ON CONFLICT (user_id) DO UPDATE SET
+    recent_tabs = (
+      SELECT ARRAY(
+        SELECT elem
+        FROM UNNEST(ARRAY[v_clean] || ARRAY_REMOVE(COALESCE(public.user_launcher_prefs.recent_tabs, ARRAY[]::TEXT[]), v_clean)) WITH ORDINALITY AS t(elem, ord)
+        WHERE ord <= 8
+        ORDER BY ord
+      )
+    ),
+    updated_at = NOW()
+  RETURNING recent_tabs INTO v_next;
+
+  RETURN COALESCE(v_next, ARRAY[v_clean]);
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.record_launcher_tab_use(TEXT) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';
-
-

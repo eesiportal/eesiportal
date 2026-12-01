@@ -577,31 +577,44 @@ const OPEN_STYLE_CLASSES = [
   "open-style-7",
 ];
 let lastOpenStyleIndex = -1;
-const openStyleTimers = new WeakMap<HTMLElement, any>();
+const openStyleMeta = new WeakMap<HTMLElement, { timer: any; onEnd: (ev: AnimationEvent) => void; cls: string }>();
 
 export function applyRandomOpenStyle(el: HTMLElement | null): void {
   if (!el) return;
-  const prevTimer = openStyleTimers.get(el);
-  if (prevTimer) clearTimeout(prevTimer);
-  el.classList.remove(...OPEN_STYLE_CLASSES);
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const prev = openStyleMeta.get(el);
+  if (prev) {
+    clearTimeout(prev.timer);
+    el.removeEventListener("animationend", prev.onEnd);
+    el.classList.remove(prev.cls);
+    openStyleMeta.delete(el);
+  } else {
+    el.classList.remove(...OPEN_STYLE_CLASSES);
+  }
   let idx = Math.floor(Math.random() * OPEN_STYLE_CLASSES.length);
   if (idx === lastOpenStyleIndex && OPEN_STYLE_CLASSES.length > 1) {
     idx = (idx + 1 + Math.floor(Math.random() * (OPEN_STYLE_CLASSES.length - 1))) % OPEN_STYLE_CLASSES.length;
   }
+  if (prev && OPEN_STYLE_CLASSES[idx] === prev.cls && OPEN_STYLE_CLASSES.length > 1) {
+    idx = (idx + 1) % OPEN_STYLE_CLASSES.length;
+  }
   lastOpenStyleIndex = idx;
   const cls = OPEN_STYLE_CLASSES[idx];
-  void el.offsetWidth;
   el.classList.add(cls);
   const clearCls = () => {
     el.classList.remove(cls);
-    const t = openStyleTimers.get(el);
-    if (t) {
-      clearTimeout(t);
-      openStyleTimers.delete(el);
+    const cur = openStyleMeta.get(el);
+    if (cur && cur.cls === cls) {
+      clearTimeout(cur.timer);
+      el.removeEventListener("animationend", cur.onEnd);
+      openStyleMeta.delete(el);
     }
   };
-  el.addEventListener("animationend", clearCls, { once: true });
-  openStyleTimers.set(el, setTimeout(clearCls, 450));
+  const onEnd = (ev: AnimationEvent) => {
+    if (ev.target === el) clearCls();
+  };
+  el.addEventListener("animationend", onEnd);
+  openStyleMeta.set(el, { timer: setTimeout(clearCls, 460), onEnd, cls });
 }
 
 export function openSheet(html: string): void {

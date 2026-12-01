@@ -1509,7 +1509,38 @@ export function getSeasonAtmosphereKind(now = new Date()): SeasonAtmosphereKind 
 }
 
 let lastAmbientSig = "";
+let lastAmbientResult: {
+  pref: string;
+  timeSlot: TimeSessionSlot | "off";
+  weatherKind: WeatherAtmosphereKind;
+  seasonKind: SeasonAtmosphereKind;
+  label: string;
+} | null = null;
 let lastClockStr = "";
+
+const AMBIENT_TIME_NAMES: Record<TimeSessionSlot, string> = {
+  daytime: "🌅 Daytime",
+  noontime: "☀️ Noontime",
+  sunset: "🌇 Sunset",
+  nighttime: "🌙 Nighttime",
+  midnight: "🌌 Midnight",
+};
+const AMBIENT_WEATHER_NAMES: Record<WeatherAtmosphereKind, string> = {
+  clear: "Clear",
+  cloudy: "Cloudy",
+  rain: "Rainy",
+  storm: "Stormy",
+};
+const AMBIENT_SEASON_NAMES: Record<SeasonAtmosphereKind, string> = {
+  christmas: "❄️ Christmas",
+  newyear: "🎆 New Year",
+  valentine: "🌸 Valentine",
+  holyweek: "🕯️ Holy Week",
+  allsaints: "🌾 All Saints",
+  summer: "🌴 Summer",
+  rainy: "🌧️ Habagat",
+  amihan: "🍃 Amihan",
+};
 
 export function applyAmbientSessionBackground(): {
   pref: string;
@@ -1533,8 +1564,9 @@ export function applyAmbientSessionBackground(): {
       body.removeAttribute("data-atmos-time");
       body.removeAttribute("data-atmos-weather");
       body.removeAttribute("data-atmos-season");
+      lastAmbientResult = { pref, timeSlot: "off", weatherKind: "clear", seasonKind, label: "Solid Theme" };
     }
-    return { pref, timeSlot: "off", weatherKind: "clear", seasonKind, label: "Solid Theme" };
+    return lastAmbientResult || { pref, timeSlot: "off", weatherKind: "clear", seasonKind, label: "Solid Theme" };
   }
 
   const autoSlot = getTimeSessionSlot();
@@ -1555,42 +1587,19 @@ export function applyAmbientSessionBackground(): {
     weatherKind = "rain";
   }
 
-  const timeNames: Record<TimeSessionSlot, string> = {
-    daytime: "🌅 Daytime",
-    noontime: "☀️ Noontime",
-    sunset: "🌇 Sunset",
-    nighttime: "🌙 Nighttime",
-    midnight: "🌌 Midnight",
-  };
-  const weatherNames: Record<WeatherAtmosphereKind, string> = {
-    clear: "Clear",
-    cloudy: "Cloudy",
-    rain: "Rainy",
-    storm: "Stormy",
-  };
-  const seasonNames: Record<SeasonAtmosphereKind, string> = {
-    christmas: "❄️ Christmas",
-    newyear: "🎆 New Year",
-    valentine: "🌸 Valentine",
-    holyweek: "🕯️ Holy Week",
-    allsaints: "🌾 All Saints",
-    summer: "🌴 Summer",
-    rainy: "🌧️ Habagat",
-    amihan: "🍃 Amihan",
-  };
-  const label = `${timeNames[timeSlot]} · ${weatherNames[weatherKind]} · ${seasonNames[seasonKind]}`;
   const sig = `${pref}|${timeSlot}|${weatherKind}|${seasonKind}`;
-
-  if (sig !== lastAmbientSig) {
+  if (sig !== lastAmbientSig || !lastAmbientResult) {
     lastAmbientSig = sig;
+    const label = `${AMBIENT_TIME_NAMES[timeSlot]} · ${AMBIENT_WEATHER_NAMES[weatherKind]} · ${AMBIENT_SEASON_NAMES[seasonKind]}`;
     body.setAttribute("data-atmos", pref);
     body.setAttribute("data-atmos-time", timeSlot);
     body.setAttribute("data-atmos-weather", weatherKind);
     body.setAttribute("data-atmos-season", seasonKind);
+    const pillEl = $("liveAtmospherePill");
+    if (pillEl && pillEl.textContent !== label) pillEl.textContent = label;
+    lastAmbientResult = { pref, timeSlot, weatherKind, seasonKind, label };
   }
-  const pillEl = $("liveAtmospherePill");
-  if (pillEl && pillEl.textContent !== label) pillEl.textContent = label;
-  return { pref, timeSlot, weatherKind, seasonKind, label };
+  return lastAmbientResult;
 }
 
 export function startClock(): void {

@@ -186,6 +186,7 @@ const TRANSIENT_OVERLAY_IDS = [
 
 function closeTransientPageOverlays(): void {
   try { closeSheet(); } catch {}
+  try { closeAppDrawer(); } catch {}
   TRANSIENT_OVERLAY_IDS.forEach(id => $(id)?.classList.add("hidden"));
 }
 
@@ -1133,6 +1134,7 @@ export function renderHomeTodayShift(): void {
     .sort((a, b) => String(a.time_in || "99:99").localeCompare(String(b.time_in || "99:99")));
   if (!myToday.length) {
     card.classList.add("hidden");
+    card.dataset.lastHtml = "";
     card.innerHTML = "";
     return;
   }
@@ -1164,7 +1166,10 @@ export function renderHomeTodayShift(): void {
     '</div></div>' +
     rowsHtml;
   card.classList.remove("hidden");
-  if (card.innerHTML !== nextHtml) card.innerHTML = nextHtml;
+  if (card.dataset.lastHtml !== nextHtml) {
+    card.dataset.lastHtml = nextHtml;
+    card.innerHTML = nextHtml;
+  }
 }
 
 export function renderHome(): void {
@@ -1271,7 +1276,10 @@ export function renderHome(): void {
     "</div>" +
     '<div class="item sess-soon">' + upcomingHtml + "</div></div>" +
     '<div><h3 style="margin:0 0 8px;">🕒 Recent Timeline (24h)</h3>' + recentHtml + "</div>";
-  if (box.innerHTML !== nextHtml) box.innerHTML = nextHtml;
+  if (box.dataset.lastHtml !== nextHtml) {
+    box.dataset.lastHtml = nextHtml;
+    box.innerHTML = nextHtml;
+  }
 }
 
 export async function deleteSingleNotice(opts: {
@@ -10497,11 +10505,47 @@ export function filterAppDrawer(query = val("appDrawerSearch")): void {
   if (emptyEl) emptyEl.classList.toggle("hidden", visibleCount > 0);
 }
 
+let drawerCloseTimer: ReturnType<typeof setTimeout> | null = null;
+let drawerSnapTimer: ReturnType<typeof setTimeout> | null = null;
+let swipeUpStep: 0 | 1 = 0;
+let lastSwipeUpAt = 0;
+let swipeCueTimer: ReturnType<typeof setTimeout> | null = null;
+let lastSwipeGestureAt = 0;
+
+function resetDrawerSwipeCue(): void {
+  swipeUpStep = 0;
+  lastSwipeUpAt = 0;
+  if (swipeCueTimer) {
+    clearTimeout(swipeCueTimer);
+    swipeCueTimer = null;
+  }
+  const cue = $("appDrawerSwipeCue");
+  if (cue) {
+    cue.classList.remove("show");
+    cue.classList.add("hidden");
+  }
+  const txt = $("appDrawerSwipeTxt");
+  if (txt) txt.textContent = "⌃⌃ Swipe up 2× (or tap) for All Apps";
+}
+
 export function openAppDrawer(): void {
   const overlay = $("appDrawerOverlay");
   const sheet = $("appDrawerSheet");
   if (!overlay || !sheet) return;
-  if (!overlay.classList.contains("hidden")) return;
+  if (drawerCloseTimer) {
+    clearTimeout(drawerCloseTimer);
+    drawerCloseTimer = null;
+  }
+  if (drawerSnapTimer) {
+    clearTimeout(drawerSnapTimer);
+    drawerSnapTimer = null;
+  }
+  resetDrawerSwipeCue();
+  if (!overlay.classList.contains("hidden")) {
+    sheet.style.transition = "";
+    sheet.style.transform = "";
+    return;
+  }
   updateAccess();
   renderHome();
   setVal("appDrawerSearch", "");
@@ -10517,10 +10561,18 @@ export function openAppDrawer(): void {
 }
 
 export function closeAppDrawer(): void {
+  if (drawerCloseTimer) {
+    clearTimeout(drawerCloseTimer);
+    drawerCloseTimer = null;
+  }
+  if (drawerSnapTimer) {
+    clearTimeout(drawerSnapTimer);
+    drawerSnapTimer = null;
+  }
+  resetDrawerSwipeCue();
   const overlay = $("appDrawerOverlay");
   const sheet = $("appDrawerSheet");
-  if (!overlay) return;
-  overlay.classList.add("hidden");
+  if (overlay) overlay.classList.add("hidden");
   if (sheet) {
     sheet.style.transition = "";
     sheet.style.transform = "";
@@ -10554,6 +10606,11 @@ function initAppDrawerGestures(): void {
     filterAppDrawer("");
   });
 
+  swipeBar?.addEventListener("click", () => {
+    if (Date.now() - lastSwipeGestureAt < 450) return;
+    openAppDrawer();
+  });
+
   overlay.addEventListener("click", ev => {
     if (ev.target === overlay) closeAppDrawer();
   });
@@ -10572,11 +10629,13 @@ function initAppDrawerGestures(): void {
     }
   });
 
-  // 1) Swipe-Up to open App Drawer (from bottom navigation dock, Home swipe bar, or bottom thumb zone)
+  // 1) Strict 2× Swipe-Up to open App Drawer (prevents accidental popup on single scroll)
+  const SWIPE_UP_WINDOW_MS = 2200;
   let upStartX = 0;
   let upStartY = 0;
   let upStartTime = 0;
   let upEligible = false;
+  let upTriggeredThisTouch = false;
 
   const isDrawerEligibleTarget = (t: EventTarget | null, clientY: number): boolean => {
     if (!(t instanceof HTMLElement)) return false;
@@ -10592,37 +10651,82 @@ function initAppDrawerGestures(): void {
     return false;
   };
 
+  const handleSwipeUpStep = () => {
+    const now = Date.now();
+    lastSwipeGestureAt = now;
+    if (swipeUpStep === 1 && (now - lastSwipeUpAt) <= SWIPE_UP_WINDOW_MS) {
+      resetDrawerSwipeCue();
+      openAppDrawer();
+      return;
+    }
+    swipeUpStep = 1;
+    lastSwipeUpAt = now;
+    triggerAndroidHapticTap();
+    const cue = $("appDrawerSwipeCue");
+    if (cue) {
+      cue.classList.remove("hidden");
+      requestAnimationFrame(() => {
+        if (swipeUpStep === 1) cue.classList.add("show");
+      });
+    }
+    const txt = $("appDrawerSwipeTxt");
+    if (txt) txt.textContent = "⌃ Swipe up once more for All Apps (1/2)";
+    if (swipeCueTimer) clearTimeout(swipeCueTimer);
+    swipeCueTimer = setTimeout(resetDrawerSwipeCue, SWIPE_UP_WINDOW_MS);
+  };
+
   document.addEventListener("touchstart", ev => {
-    if (ev.touches.length !== 1) { upEligible = false; return; }
+    if (ev.touches.length !== 1) {
+      upEligible = false;
+      upTriggeredThisTouch = false;
+      return;
+    }
     const t = ev.touches[0];
     upStartX = t.clientX;
     upStartY = t.clientY;
     upStartTime = Date.now();
+    upTriggeredThisTouch = false;
     upEligible = isDrawerEligibleTarget(ev.target, t.clientY);
   }, { passive: true });
 
   document.addEventListener("touchmove", ev => {
-    if (!upEligible || ev.touches.length !== 1) return;
+    if (!upEligible || upTriggeredThisTouch || ev.touches.length !== 1) return;
     const t = ev.touches[0];
     const dy = t.clientY - upStartY;
     const dx = t.clientX - upStartX;
-    if (dy < -32 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+    if (dy > 28) {
       upEligible = false;
-      openAppDrawer();
+      if (swipeUpStep === 1) resetDrawerSwipeCue();
+      return;
+    }
+    if (dy < -34 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+      upTriggeredThisTouch = true;
+      upEligible = false;
+      handleSwipeUpStep();
     }
   }, { passive: true });
 
-  document.addEventListener("touchend", ev => {
-    if (!upEligible || !ev.changedTouches.length) { upEligible = false; return; }
+  const finishSwipeUpTouch = (ev: TouchEvent) => {
+    if (upTriggeredThisTouch || !upEligible || !ev.changedTouches.length) {
+      upEligible = false;
+      upTriggeredThisTouch = false;
+      return;
+    }
     const t = ev.changedTouches[0];
     const dy = t.clientY - upStartY;
     const dx = t.clientX - upStartX;
     const elapsed = Math.max(1, Date.now() - upStartTime);
-    const fastFlick = dy < -20 && elapsed < 280;
+    const fastFlick = dy < -22 && elapsed < 280;
     upEligible = false;
-    if ((dy < -40 || fastFlick) && Math.abs(dy) > Math.abs(dx) * 1.2) {
-      openAppDrawer();
+    upTriggeredThisTouch = false;
+    if ((dy < -38 || fastFlick) && Math.abs(dy) > Math.abs(dx) * 1.2) {
+      handleSwipeUpStep();
     }
+  };
+  document.addEventListener("touchend", finishSwipeUpTouch, { passive: true });
+  document.addEventListener("touchcancel", () => {
+    upEligible = false;
+    upTriggeredThisTouch = false;
   }, { passive: true });
 
   // 2) Finger-following Drag-Down to close inside #appDrawerSheet
@@ -10635,6 +10739,10 @@ function initAppDrawerGestures(): void {
     if (overlay.classList.contains("hidden") || ev.touches.length !== 1) {
       draggingDown = false;
       return;
+    }
+    if (drawerSnapTimer) {
+      clearTimeout(drawerSnapTimer);
+      drawerSnapTimer = null;
     }
     const target = ev.target as HTMLElement | null;
     const inHeader = Boolean(target?.closest("#appDrawerHandle, .app-drawer-head, .app-drawer-search-wrap"));
@@ -10670,11 +10778,16 @@ function initAppDrawerGestures(): void {
     if (shouldClose) {
       sheet.style.transition = "transform .18s cubic-bezier(.16,1,.3,1)";
       sheet.style.transform = "translate3d(0, 100%, 0)";
-      setTimeout(closeAppDrawer, 160);
+      if (drawerCloseTimer) clearTimeout(drawerCloseTimer);
+      drawerCloseTimer = setTimeout(closeAppDrawer, 160);
     } else {
       sheet.style.transition = "transform .2s cubic-bezier(.16,1,.3,1)";
       sheet.style.transform = "translate3d(0, 0, 0)";
-      setTimeout(() => { sheet.style.transition = ""; }, 210);
+      if (drawerSnapTimer) clearTimeout(drawerSnapTimer);
+      drawerSnapTimer = setTimeout(() => {
+        sheet.style.transition = "";
+        drawerSnapTimer = null;
+      }, 210);
     }
     downDeltaY = 0;
   };
