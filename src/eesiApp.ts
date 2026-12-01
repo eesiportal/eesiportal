@@ -201,6 +201,7 @@ import {
   clearSignaturePhoto,
   clearTimePicsDate,
   closeAdminMemberOverlay,
+  closeAppDrawer,
   closeChangePasswordModal,
   closeEditDtr,
   closeLeaveFormOverlay,
@@ -238,16 +239,20 @@ import {
   exportTravelBookingsXlsx,
   flipTimemarkCamera,
   focusTimemarkAt,
+  filterAppDrawer,
   go,
   initFeatureWiring,
   isCurrentUserMentionedInSchedule,
+  launchAppFromDrawer,
   loadPayslipIntoEditor,
   loadSavedDrawnSignature,
   loadSavedSignaturePhoto,
+  loadUserLauncherPrefs,
   markAllNoticesRead,
   openAddLeaveModal,
   openAddSiteModal,
   openAddUnitForSite,
+  openAppDrawer,
   openEditDtr,
   openEditSiteOverlay,
   openHolidayCalendarSheet,
@@ -258,12 +263,14 @@ import {
   openPmsQuickShortcut,
   openQuickTimeAction,
   openReportSearchView,
+  openReportsDirect,
   openReportsView,
   openScheduleFormOverlay,
   openSiteOnMap,
   openSiteUnitsOverlay,
   openTimemarkCamera,
   openTimemarkEditDrawer,
+  openTimemarkFromDrawer,
   openTimemarkStyledNoteModal,
   openTimemarkTemplatesDrawer,
   openTroubleUnitsFilter,
@@ -375,6 +382,7 @@ import {
   toggleTimemarkModeInsideCam,
   toggleTimemarkSideMenu,
   toggleTimemarkSitePicker,
+  toggleAppDrawer,
   toggleUnitSiteCard,
   triggerTimemarkCapture,
   triggerUnitManualUpload,
@@ -999,8 +1007,10 @@ function exposeWindowGlobals(): void {
     downloadPayslipPdf,
     exportPayslipXlsx: exportPayslipXlsxAction,
     openHolidayCalendarSheet,
+    openReportsDirect,
     openReportsView,
     openReportSearchView,
+    openTimemarkFromDrawer,
     renderTravel,
     switchTravelTab,
     swapTravelOriginDest,
@@ -1010,6 +1020,11 @@ function exposeWindowGlobals(): void {
     updateTravelBookingStatus,
     deleteTravelBooking,
     exportTravelBookingsXlsx,
+    openAppDrawer,
+    closeAppDrawer,
+    toggleAppDrawer,
+    filterAppDrawer,
+    launchAppFromDrawer,
   });
 }
 
@@ -1234,6 +1249,7 @@ async function bootInner(session: any): Promise<void> {
       loadThreads(),
       loadPayslips(),
       loadTravelBookings(),
+      loadUserLauncherPrefs(),
     ]);
     void ensureAmcbUnitsSeeded();
     if (run !== runtime.authRun) return;
@@ -1282,6 +1298,9 @@ function resetState(): void {
   resetDataLoadFlags();
   runtime.travelBookingsTableMissing = false;
   runtime.travelMode = "flight";
+  runtime.launcherPrefsTableMissing = false;
+  runtime.recentDrawerTabs = [];
+  closeAppDrawer();
   runtime.editingAnnouncementId = null;
   runtime.editingScheduleId = null;
   runtime.editingScheduleMeta = null;

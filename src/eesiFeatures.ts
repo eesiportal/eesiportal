@@ -181,6 +181,7 @@ const TRANSIENT_OVERLAY_IDS = [
   "timemarkCamOverlay",
   "storyCreateOverlay",
   "storyViewerOverlay",
+  "appDrawerOverlay",
 ];
 
 function closeTransientPageOverlays(): void {
@@ -196,6 +197,7 @@ export function updateAccess(): void {
   document.querySelector('[data-report-type="checklist"]')?.classList.toggle("hidden", !canCreateChecklist);
   document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", !isAdmin()));
   document.querySelectorAll(".manager-only").forEach(el => el.classList.toggle("hidden", !isManager()));
+  document.querySelectorAll(".time-pics-only").forEach(el => el.classList.toggle("hidden", !canViewPics));
   $("dtrTimePicsTab")?.classList.toggle("hidden", !canViewPics);
   document.querySelectorAll<HTMLElement>('[onclick*="go(\'members\')"]').forEach(el => el.classList.toggle("hidden", !isManager()));
   const forbiddenPage =
@@ -241,7 +243,7 @@ export function go(p: string, opts: { skipScrollReset?: boolean } = {}): void {
     else if (runtime.reportsViewMode === "search") openReportsView("search", { skipSave: true });
     else { renderReports(); }
   }
-  else if (p === "dtr") { renderConnectedPickers(); renderDtr(); autoFillDtrFromSchedule(false); renderTimeLog(); if (runtime.currentDtrTab === "time_pics") renderTimePicsGallery(); }
+  else if (p === "dtr") { renderConnectedPickers(); renderDtr(); autoFillDtrFromSchedule(false); renderTimeLog(); if (runtime.currentDtrTab === "time_pics") renderTimePicsGallery(); else if (runtime.currentDtrTab === "preview") buildDtrPaper(); }
   else if (p === "payroll") { renderPayroll(); }
   else if (p === "travel") { renderTravel(); if (!(state.travelBookings || []).length) void loadTravelBookings(); }
   else if (p === "notes") { renderConnectedPickers(); renderNotes(); renderRecs(); }
@@ -1181,6 +1183,12 @@ export function renderHome(): void {
   setTxt("siteCount", state.sites.length);
   setTxt("dtrCount", isManager() ? state.dtrs.length : myDtr);
   setTxt("noticeCount", unreadNoticeCount);
+  setTxt("drawerMemberCount", state.profiles.length);
+  setTxt("drawerOnlineCount", online);
+  setTxt("drawerPendingCount", state.pending.length);
+  setTxt("drawerSiteCount", state.sites.length);
+  setTxt("drawerDtrCount", isManager() ? state.dtrs.length : myDtr);
+  setTxt("drawerNoticeCount", unreadNoticeCount);
   setTxt("bell", unreadNoticeCount ? String(unreadNoticeCount) : "");
   setTxt("welcome", state.profile?.full_name || state.email || "");
   setTxt("roleLabel", roleLabel(state.role));
@@ -3887,6 +3895,7 @@ export function openReportsView(
     $("reportContent")?.classList.add("hidden");
     $("searchView")?.classList.add("hidden");
     $("pmsChecklistPanel")?.classList.add("hidden");
+    $("pmsSitePicker")?.classList.remove("hidden");
     $("pmsReportContent")?.classList.remove("hidden");
     $("pmsRecordsView")?.classList.add("hidden");
     $("pmsChecklistView")?.classList.remove("hidden");
@@ -3927,6 +3936,19 @@ export function openPmsQuickShortcut(): void {
   go("reports");
 }
 
+export function openReportsDirect(reportType: "service" | "delivery" = "service"): void {
+  state.reportType = reportType;
+  runtime.reportsViewMode = "list";
+  go("reports");
+  openReportsView("list", { reportType });
+}
+
+export function openTimemarkFromDrawer(): void {
+  go("dtr");
+  dtrTab("time_log");
+  requestAnimationFrame(() => openTimemarkCamera());
+}
+
 export function openReportSearchView(): void {
   runtime.reportsViewMode = "search";
   go("reports");
@@ -3948,7 +3970,7 @@ export function openTroubleUnitsFilter(): void {
     toast("All registered units are currently Operational or in scheduled Maintenance.");
   } else {
     toast(`Found ${attentionUnits.length} unit(s) needing repair or shutdown attention`);
-    setTimeout(() => selectUnitForActions(String(attentionUnits[0].id)), 120);
+    requestAnimationFrame(() => selectUnitForActions(String(attentionUnits[0].id)));
   }
 }
 
@@ -6457,7 +6479,10 @@ function getTimemarkStampData() {
   const coordDisplay = timemarkCurrentCoords
     ? `${timemarkCurrentCoords.lat.toFixed(5)}°, ${timemarkCurrentCoords.lng.toFixed(5)}°`
     : timemarkCoordsText;
-  const weatherElText = ($("weather")?.textContent || "").trim() || "29°C · Clear";
+  const weatherElText =
+    runtime.lastWeatherTemp != null && Number.isFinite(runtime.lastWeatherTemp)
+      ? `${runtime.lastWeatherTemp}°C${runtime.lastWeatherLabel ? " · " + runtime.lastWeatherLabel : ""}`
+      : ((($("liveWeather")?.textContent || "").split("📍")[0] || "").trim() || "29°C · Clear");
   const altText = timemarkCurrentCoords?.alt !== null && timemarkCurrentCoords?.alt !== undefined && Number.isFinite(timemarkCurrentCoords.alt)
     ? `${Math.round(timemarkCurrentCoords.alt)} m`
     : "14 m";
@@ -10353,10 +10378,318 @@ function init12HourTimePickers(): void {
   });
 }
 
+/* ==================== SWIPE-UP REALISTIC APP DRAWER OVERLAY ==================== */
+function getLocalLauncherRecentKey(): string {
+  return "eesi-drawer-recent:" + (state.userId || "anon");
+}
+
+export async function loadUserLauncherPrefs(): Promise<void> {
+  if (!state.userId) return;
+  try {
+    const cached = JSON.parse(localStorage.getItem(getLocalLauncherRecentKey()) || "[]");
+    if (Array.isArray(cached)) runtime.recentDrawerTabs = cached.map(String).slice(0, 8);
+  } catch {}
+  if (runtime.launcherPrefsTableMissing || !navigator.onLine) return;
+  try {
+    const { data, error } = await runtime.client
+      .from("user_launcher_prefs")
+      .select("recent_tabs")
+      .eq("user_id", state.userId)
+      .maybeSingle();
+    if (error) {
+      if (isMissingTableError(error)) runtime.launcherPrefsTableMissing = true;
+      return;
+    }
+    if (Array.isArray(data?.recent_tabs) && data.recent_tabs.length) {
+      runtime.recentDrawerTabs = data.recent_tabs.map(String).slice(0, 8);
+      try { localStorage.setItem(getLocalLauncherRecentKey(), JSON.stringify(runtime.recentDrawerTabs)); } catch {}
+    }
+  } catch {}
+}
+
+async function recordLauncherTabUse(tabKey: string): Promise<void> {
+  const clean = String(tabKey || "").trim();
+  if (!clean) return;
+  const next = [clean, ...(runtime.recentDrawerTabs || []).filter(k => k !== clean)].slice(0, 8);
+  runtime.recentDrawerTabs = next;
+  try { localStorage.setItem(getLocalLauncherRecentKey(), JSON.stringify(next)); } catch {}
+  if (!state.userId || runtime.launcherPrefsTableMissing || !navigator.onLine) return;
+  try {
+    const { error } = await runtime.client.rpc("save_user_launcher_prefs", {
+      p_pinned_tabs: [],
+      p_recent_tabs: next,
+    });
+    if (error && isMissingTableError(error)) runtime.launcherPrefsTableMissing = true;
+  } catch {}
+}
+
+function syncDrawerRecentAndActiveState(): void {
+  const grid = $("appDrawerGrid");
+  const recentWrap = $("appDrawerRecentWrap");
+  const recentGrid = $("appDrawerRecentGrid");
+  const activeKey =
+    runtime.currentPage === "dtr" && runtime.currentDtrTab !== "fill"
+      ? runtime.currentDtrTab === "preview"
+        ? "dtr_preview"
+        : runtime.currentDtrTab
+      : runtime.currentPage === "reports"
+        ? runtime.reportsViewMode === "search"
+          ? "search"
+          : runtime.reportsViewMode === "checklist" || runtime.reportsViewMode === "pms-records"
+            ? "pms"
+            : state.reportType === "delivery"
+              ? "delivery_report"
+              : "service_report"
+        : runtime.currentPage === "notes" && runtime.currentNoteTab === "recs"
+          ? "recommendations"
+          : runtime.currentPage === "travel" && runtime.travelMode === "ship"
+            ? "ship"
+            : runtime.currentPage === "travel" && runtime.travelMode === "bookings"
+              ? "travel_bookings"
+              : runtime.currentPage || "home";
+
+  if (grid) {
+    grid.querySelectorAll<HTMLElement>("[data-drawer-tab]").forEach(tile => {
+      tile.classList.toggle("is-current", tile.dataset.drawerTab === activeKey);
+    });
+  }
+
+  if (!recentWrap || !recentGrid || !grid) return;
+  const recentKeys = (runtime.recentDrawerTabs || []).filter(Boolean).slice(0, 4);
+  const clones: HTMLElement[] = [];
+  for (const key of recentKeys) {
+    const src = grid.querySelector<HTMLElement>(`[data-drawer-tab="${key}"]`);
+    if (!src || src.classList.contains("hidden")) continue;
+    const copy = src.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll("[id]").forEach(n => n.removeAttribute("id"));
+    copy.classList.remove("drawer-filtered-out");
+    clones.push(copy);
+  }
+  recentGrid.innerHTML = "";
+  clones.forEach(c => recentGrid.appendChild(c));
+  const showRecent = clones.length > 0 && !val("appDrawerSearch").trim();
+  recentWrap.classList.toggle("hidden", !showRecent);
+}
+
+export function filterAppDrawer(query = val("appDrawerSearch")): void {
+  const q = String(query || "").trim().toLowerCase();
+  const clearBtn = $("appDrawerSearchClear");
+  if (clearBtn) clearBtn.classList.toggle("hidden", !q);
+  const recentWrap = $("appDrawerRecentWrap");
+  const recentGrid = $("appDrawerRecentGrid");
+  if (recentWrap && recentGrid) {
+    recentWrap.classList.toggle("hidden", Boolean(q) || recentGrid.children.length === 0);
+  }
+  const grid = $("appDrawerGrid");
+  const emptyEl = $("appDrawerEmpty");
+  if (!grid) return;
+  let visibleCount = 0;
+  grid.querySelectorAll<HTMLElement>("[data-drawer-tab]").forEach(tile => {
+    const hay = [
+      tile.dataset.drawerTab || "",
+      tile.dataset.drawerLabel || "",
+      tile.textContent || "",
+    ].join(" ").toLowerCase();
+    const matches = !q || hay.includes(q);
+    tile.classList.toggle("drawer-filtered-out", !matches);
+    if (matches && !tile.classList.contains("hidden")) visibleCount++;
+  });
+  if (emptyEl) emptyEl.classList.toggle("hidden", visibleCount > 0);
+}
+
+export function openAppDrawer(): void {
+  const overlay = $("appDrawerOverlay");
+  const sheet = $("appDrawerSheet");
+  if (!overlay || !sheet) return;
+  if (!overlay.classList.contains("hidden")) return;
+  updateAccess();
+  renderHome();
+  setVal("appDrawerSearch", "");
+  syncDrawerRecentAndActiveState();
+  filterAppDrawer("");
+  sheet.style.transition = "";
+  sheet.style.transform = "";
+  overlay.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+  triggerAndroidHapticTap();
+  const body = $("appDrawerBody");
+  if (body) body.scrollTop = 0;
+}
+
+export function closeAppDrawer(): void {
+  const overlay = $("appDrawerOverlay");
+  const sheet = $("appDrawerSheet");
+  if (!overlay) return;
+  overlay.classList.add("hidden");
+  if (sheet) {
+    sheet.style.transition = "";
+    sheet.style.transform = "";
+  }
+  document.body.style.overflow = "";
+}
+
+export function toggleAppDrawer(): void {
+  const overlay = $("appDrawerOverlay");
+  if (!overlay || overlay.classList.contains("hidden")) openAppDrawer();
+  else closeAppDrawer();
+}
+
+export function launchAppFromDrawer(tabKey: string, action: () => void): void {
+  closeAppDrawer();
+  recordLauncherTabUse(tabKey);
+  action();
+}
+
+function initAppDrawerGestures(): void {
+  const overlay = $("appDrawerOverlay");
+  const sheet = $("appDrawerSheet");
+  const handle = $("appDrawerHandle");
+  const body = $("appDrawerBody");
+  const dock = $("bottomNavBar");
+  const swipeBar = $("appDrawerSwipeBar");
+  if (!overlay || !sheet) return;
+
+  $("appDrawerSearchClear")?.addEventListener("click", () => {
+    setVal("appDrawerSearch", "");
+    filterAppDrawer("");
+  });
+
+  overlay.addEventListener("click", ev => {
+    if (ev.target === overlay) closeAppDrawer();
+  });
+
+  document.addEventListener("keydown", ev => {
+    if (ev.key === "Escape" && !overlay.classList.contains("hidden")) {
+      closeAppDrawer();
+      return;
+    }
+    if ((ev.key === "Enter" || ev.key === " ") && document.activeElement instanceof HTMLElement) {
+      const tile = document.activeElement.closest<HTMLElement>(".app-icon-tile[role='button'], #appDrawerSwipeBar");
+      if (tile) {
+        ev.preventDefault();
+        tile.click();
+      }
+    }
+  });
+
+  // 1) Swipe-Up to open App Drawer (from bottom navigation dock, Home swipe bar, or bottom thumb zone)
+  let upStartX = 0;
+  let upStartY = 0;
+  let upStartTime = 0;
+  let upEligible = false;
+
+  const isDrawerEligibleTarget = (t: EventTarget | null, clientY: number): boolean => {
+    if (!(t instanceof HTMLElement)) return false;
+    if (!overlay.classList.contains("hidden")) return false;
+    if (t.closest("input, textarea, select, .dialog:not(.hidden), .sheet-back:not(.hidden), #timemarkCamOverlay:not(.hidden)")) return false;
+    if (dock && dock.contains(t)) return true;
+    if (swipeBar && swipeBar.contains(t)) return true;
+    if (clientY >= window.innerHeight - 132) return true;
+    if (runtime.currentPage === "home") {
+      const atBottom = (window.innerHeight + window.scrollY) >= (document.documentElement.scrollHeight - 28);
+      if (atBottom) return true;
+    }
+    return false;
+  };
+
+  document.addEventListener("touchstart", ev => {
+    if (ev.touches.length !== 1) { upEligible = false; return; }
+    const t = ev.touches[0];
+    upStartX = t.clientX;
+    upStartY = t.clientY;
+    upStartTime = Date.now();
+    upEligible = isDrawerEligibleTarget(ev.target, t.clientY);
+  }, { passive: true });
+
+  document.addEventListener("touchmove", ev => {
+    if (!upEligible || ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    const dy = t.clientY - upStartY;
+    const dx = t.clientX - upStartX;
+    if (dy < -32 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+      upEligible = false;
+      openAppDrawer();
+    }
+  }, { passive: true });
+
+  document.addEventListener("touchend", ev => {
+    if (!upEligible || !ev.changedTouches.length) { upEligible = false; return; }
+    const t = ev.changedTouches[0];
+    const dy = t.clientY - upStartY;
+    const dx = t.clientX - upStartX;
+    const elapsed = Math.max(1, Date.now() - upStartTime);
+    const fastFlick = dy < -20 && elapsed < 280;
+    upEligible = false;
+    if ((dy < -40 || fastFlick) && Math.abs(dy) > Math.abs(dx) * 1.2) {
+      openAppDrawer();
+    }
+  }, { passive: true });
+
+  // 2) Finger-following Drag-Down to close inside #appDrawerSheet
+  let downStartY = 0;
+  let downStartTime = 0;
+  let downDeltaY = 0;
+  let draggingDown = false;
+
+  sheet.addEventListener("touchstart", ev => {
+    if (overlay.classList.contains("hidden") || ev.touches.length !== 1) {
+      draggingDown = false;
+      return;
+    }
+    const target = ev.target as HTMLElement | null;
+    const inHeader = Boolean(target?.closest("#appDrawerHandle, .app-drawer-head, .app-drawer-search-wrap"));
+    const atTop = !body || body.scrollTop <= 2;
+    if (!inHeader && !atTop) {
+      draggingDown = false;
+      return;
+    }
+    downStartY = ev.touches[0].clientY;
+    downStartTime = Date.now();
+    downDeltaY = 0;
+    draggingDown = true;
+    sheet.style.transition = "none";
+  }, { passive: true });
+
+  sheet.addEventListener("touchmove", ev => {
+    if (!draggingDown || ev.touches.length !== 1) return;
+    const dy = ev.touches[0].clientY - downStartY;
+    if (dy > 0) {
+      downDeltaY = dy;
+      sheet.style.transform = `translate3d(0, ${Math.min(dy, 420)}px, 0)`;
+    } else if (downDeltaY > 0) {
+      downDeltaY = 0;
+      sheet.style.transform = "translate3d(0, 0, 0)";
+    }
+  }, { passive: true });
+
+  const finishDragDown = () => {
+    if (!draggingDown) return;
+    draggingDown = false;
+    const elapsed = Math.max(1, Date.now() - downStartTime);
+    const shouldClose = downDeltaY > 72 || (downDeltaY > 28 && elapsed < 240);
+    if (shouldClose) {
+      sheet.style.transition = "transform .18s cubic-bezier(.16,1,.3,1)";
+      sheet.style.transform = "translate3d(0, 100%, 0)";
+      setTimeout(closeAppDrawer, 160);
+    } else {
+      sheet.style.transition = "transform .2s cubic-bezier(.16,1,.3,1)";
+      sheet.style.transform = "translate3d(0, 0, 0)";
+      setTimeout(() => { sheet.style.transition = ""; }, 210);
+    }
+    downDeltaY = 0;
+  };
+  sheet.addEventListener("touchend", finishDragDown, { passive: true });
+  sheet.addEventListener("touchcancel", finishDragDown, { passive: true });
+
+  // Also support click on handle to toggle/close cleanly
+  handle?.addEventListener("click", closeAppDrawer);
+}
+
 /* ==================== GLOBAL WIRING & DELEGATION ==================== */
 export function initFeatureWiring(): void {
   initSignature();
   init12HourTimePickers();
+  initAppDrawerGestures();
 
   document.querySelectorAll<HTMLElement>("[data-units-region]").forEach(btn => {
     btn.addEventListener("click", () => {

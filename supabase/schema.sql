@@ -1743,4 +1743,120 @@ END $$;
 
 NOTIFY pgrst, 'reload schema';
 
+/* 17. SWIPE-UP APP DRAWER & LAUNCHER PREFERENCES */
+CREATE TABLE IF NOT EXISTS public.user_launcher_prefs (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  pinned_tabs TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  recent_tabs TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  drawer_columns INT NOT NULL DEFAULT 4 CHECK (drawer_columns BETWEEN 3 AND 6),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_launcher_prefs_updated ON public.user_launcher_prefs (updated_at DESC);
+
+ALTER TABLE public.user_launcher_prefs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS launcher_prefs_select ON public.user_launcher_prefs;
+CREATE POLICY launcher_prefs_select ON public.user_launcher_prefs
+  FOR SELECT USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS launcher_prefs_insert ON public.user_launcher_prefs;
+CREATE POLICY launcher_prefs_insert ON public.user_launcher_prefs
+  FOR INSERT WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS launcher_prefs_update ON public.user_launcher_prefs;
+CREATE POLICY launcher_prefs_update ON public.user_launcher_prefs
+  FOR UPDATE USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS launcher_prefs_delete ON public.user_launcher_prefs;
+CREATE POLICY launcher_prefs_delete ON public.user_launcher_prefs
+  FOR DELETE USING (auth.uid() = user_id);
+
+CREATE OR REPLACE FUNCTION public.save_user_launcher_prefs(
+  p_pinned_tabs TEXT[] DEFAULT ARRAY[]::TEXT[],
+  p_recent_tabs TEXT[] DEFAULT ARRAY[]::TEXT[]
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+  INSERT INTO public.user_launcher_prefs (user_id, pinned_tabs, recent_tabs, updated_at)
+  VALUES (
+    auth.uid(),
+    COALESCE(p_pinned_tabs, ARRAY[]::TEXT[]),
+    COALESCE(p_recent_tabs, ARRAY[]::TEXT[]),
+    NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    pinned_tabs = COALESCE(EXCLUDED.pinned_tabs, public.user_launcher_prefs.pinned_tabs),
+    recent_tabs = COALESCE(EXCLUDED.recent_tabs, public.user_launcher_prefs.recent_tabs),
+    updated_at = NOW();
+END;
+$$;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.user_launcher_prefs TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_user_launcher_prefs(TEXT[], TEXT[]) TO authenticated;
+
+/* 18. APP-WIDE PERFORMANCE INDEXES & UNIFIED DASHBOARD OVERVIEW RPC */
+CREATE INDEX IF NOT EXISTS idx_schedules_date_region
+  ON public.schedules (scheduled_date DESC, region);
+
+CREATE INDEX IF NOT EXISTS idx_reports_type_date_created
+  ON public.service_delivery_reports (report_type, report_date DESC, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_announcements_created_desc
+  ON public.announcements (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_app_notifications_created_desc
+  ON public.app_notifications (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_leave_requests_user_status_date
+  ON public.leave_requests (user_id, status, start_date DESC);
+
+CREATE INDEX IF NOT EXISTS idx_employee_locations_updated_desc
+  ON public.employee_locations (updated_at DESC);
+
+CREATE OR REPLACE FUNCTION public.get_app_overview_counts()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+STABLE
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_is_mgr BOOLEAN := FALSE;
+  v_today DATE := (NOW() AT TIME ZONE 'Asia/Manila')::DATE;
+  v_month_start DATE := DATE_TRUNC('month', NOW() AT TIME ZONE 'Asia/Manila')::DATE;
+BEGIN
+  IF v_uid IS NULL OR NOT public.is_approved_user() THEN
+    RETURN jsonb_build_object('authorized', FALSE);
+  END IF;
+
+  v_is_mgr := public.is_manager();
+
+  RETURN jsonb_build_object(
+    'authorized', TRUE,
+    'members_count', (SELECT COUNT(*) FROM public.profiles),
+    'pending_count', CASE WHEN v_is_mgr THEN (SELECT COUNT(*) FROM public.registration_requests WHERE status = 'pending') ELSE 0 END,
+    'sites_count', (SELECT COUNT(*) FROM public.sites),
+    'units_count', (SELECT COUNT(*) FROM public.site_units),
+    'trouble_units_count', (SELECT COUNT(*) FROM public.site_units WHERE status IN ('Needs Repair', 'Shutdown')),
+    'schedules_today_count', (SELECT COUNT(*) FROM public.schedules WHERE scheduled_date = v_today),
+    'my_dtr_month_count', (SELECT COUNT(*) FROM public.dtr_entries WHERE user_id = v_uid AND work_date >= v_month_start),
+    'active_24h_staff_count', (SELECT COUNT(*) FROM public.employee_locations WHERE updated_at >= NOW() - INTERVAL '24 hours')
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_app_overview_counts() TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
+
 

@@ -219,6 +219,60 @@ body.light .app-icon-label{color:#0f172a}
 .ic-orange{background:linear-gradient(145deg,#fb923c,#c2410c)}
 .ic-red{background:linear-gradient(145deg,#f87171,#b91c1c)}
 .ic-eesi{background:linear-gradient(145deg,#1d4ed8,#0f2a56);border-color:rgba(125,211,252,.5)}
+.app-squircle svg{width:30px;height:30px;display:block;position:relative;z-index:1;filter:drop-shadow(0 2px 4px rgba(0,0,0,.38))}
+.app-drawer-swipe-bar{
+  width:100%;margin:10px 0 6px;padding:10px 14px;border-radius:16px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  background:linear-gradient(180deg,rgba(47,140,255,.14),rgba(15,36,72,.55));
+  border:1px solid rgba(96,165,250,.32);color:#dbeafe;cursor:pointer;user-select:none;
+  transition:transform .18s cubic-bezier(.16,1,.3,1),border-color .2s;
+}
+.app-drawer-swipe-bar:hover{border-color:rgba(96,165,250,.68);transform:translateY(-1px)}
+.app-drawer-swipe-bar:active{transform:scale(.98)}
+.app-drawer-swipe-pill{width:42px;height:4px;border-radius:999px;background:rgba(147,197,253,.72)}
+.app-drawer-swipe-txt{font-size:12px;font-weight:700;letter-spacing:.03em;color:#dbeafe}
+body.light .app-drawer-swipe-bar{background:linear-gradient(180deg,rgba(255,255,255,.94),rgba(226,238,255,.92));border-color:rgba(30,108,242,.26);color:#0f172a}
+body.light .app-drawer-swipe-pill{background:rgba(30,108,242,.42)}
+body.light .app-drawer-swipe-txt{color:#1e3a8a}
+.app-drawer-back{
+  position:fixed;inset:0;z-index:95;display:flex;align-items:flex-end;justify-content:center;
+  background:rgba(3,9,24,.68);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  animation:drawerFadeIn .2s ease-out both;touch-action:none;
+}
+@keyframes drawerFadeIn{from{opacity:0}to{opacity:1}}
+.app-drawer-sheet{
+  width:min(760px,100%);max-height:88dvh;display:flex;flex-direction:column;
+  background:linear-gradient(180deg,rgba(14,31,64,.96) 0%,rgba(7,16,38,.99) 100%);
+  border:1px solid rgba(96,165,250,.36);border-bottom:0;border-radius:26px 26px 0 0;
+  box-shadow:0 -18px 54px rgba(0,0,0,.68),inset 0 1px 0 rgba(255,255,255,.18);
+  padding:8px 16px calc(18px + env(safe-area-inset-bottom));
+  animation:drawerSlideUp .26s cubic-bezier(.16,1,.3,1) both;
+  will-change:transform;touch-action:pan-y;
+}
+@keyframes drawerSlideUp{from{transform:translate3d(0,100%,0)}to{transform:translate3d(0,0,0)}}
+@media(prefers-reduced-motion:reduce){.app-drawer-back,.app-drawer-sheet{animation:none!important}}
+body.light .app-drawer-sheet{
+  background:linear-gradient(180deg,rgba(248,251,255,.97) 0%,rgba(232,240,252,.99) 100%);
+  border-color:rgba(30,108,242,.24);color:#0f172a;
+}
+.app-drawer-handle-wrap{padding:4px 0 10px;display:flex;justify-content:center;cursor:grab;flex:none}
+.app-drawer-handle{width:46px;height:5px;border-radius:999px;background:rgba(147,197,253,.62)}
+body.light .app-drawer-handle{background:rgba(30,108,242,.34)}
+.app-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex:none}
+.app-drawer-head h2{margin:0;font-size:17px;font-weight:800;letter-spacing:.02em}
+body.light .app-drawer-head h2{color:#0f172a}
+.app-drawer-search-wrap{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex:none}
+.app-drawer-search-wrap input{flex:1;margin:0;padding:10px 14px;border-radius:14px;font-size:14px!important}
+.app-drawer-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 2px 10px}
+.app-drawer-section-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:10px 4px 6px}
+.app-icon-tile.is-current .app-squircle{outline:2.5px solid #38bdf8;outline-offset:2px;box-shadow:0 0 0 4px rgba(56,189,248,.22),0 10px 18px -4px rgba(0,0,0,.6)}
+.app-drawer-recent-wrap{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid rgba(148,163,184,.18)}
+.drawer-filtered-out{display:none!important}
+.app-drawer-empty{text-align:center;padding:24px 12px;color:var(--muted);font-size:13px}
+nav.bottom::after{
+  content:"";position:absolute;top:3px;left:50%;transform:translateX(-50%);
+  width:34px;height:3px;border-radius:999px;background:rgba(147,197,253,.42);pointer-events:none;
+}
 .time12-wrap{display:flex;align-items:center;gap:5px;width:100%}
 .time12-wrap select{min-width:0;padding:10px 6px;font-size:15px!important;text-align:center;flex:1}
 .time12-wrap .time12-ampm{flex:0 0 68px;font-weight:700}
@@ -1550,120 +1604,45 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       </div>
       <div id="homeNavGrid" class="app-launcher-grid">
         <div class="app-icon-tile clickable manager-only hidden" onclick="go('members')" role="button" tabindex="0" aria-label="Members">
-          <div class="app-squircle ic-indigo">👥<strong id="memberCount" class="app-count-badge">0</strong></div>
+          <div class="app-squircle ic-indigo">
+            <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="12" cy="11" r="4.2" fill="#fff"/><path d="M5 24.5c0-3.6 3.1-6.2 7-6.2s7 2.6 7 6.2" fill="rgba(255,255,255,.92)"/><circle cx="21.5" cy="12" r="3.2" fill="rgba(255,255,255,.72)"/><path d="M19.2 19c2.9.4 5.8 2.3 5.8 5.2H18.5" stroke="rgba(255,255,255,.82)" stroke-width="2" stroke-linecap="round"/></svg>
+            <strong id="memberCount" class="app-count-badge">0</strong>
+          </div>
           <span class="app-icon-label">Members</span>
         </div>
         <div class="app-icon-tile clickable" onclick="go('online')" role="button" tabindex="0" aria-label="Online / Offline">
-          <div class="app-squircle ic-green">🟢<strong id="onlineCount" class="app-count-badge">0</strong></div>
+          <div class="app-squircle ic-green">
+            <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10.5" stroke="rgba(255,255,255,.45)" stroke-width="1.8"/><circle cx="16" cy="16" r="6.5" stroke="rgba(255,255,255,.78)" stroke-width="2"/><circle cx="16" cy="16" r="3.4" fill="#fff"/></svg>
+            <strong id="onlineCount" class="app-count-badge">0</strong>
+          </div>
           <span class="app-icon-label">Online</span>
         </div>
         <div class="app-icon-tile clickable manager-only hidden" onclick="go('pending')" role="button" tabindex="0" aria-label="Pending registrations">
-          <div class="app-squircle ic-amber">⏳<strong id="pendingCount" class="app-count-badge">0</strong></div>
+          <div class="app-squircle ic-amber">
+            <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M9 6h14M9 26h14" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M10.5 6.5c0 5 5.5 6.8 5.5 9.5s-5.5 4.5-5.5 9.5h11c0-5-5.5-6.8-5.5-9.5s5.5-4.5 5.5-9.5h-11Z" fill="rgba(255,255,255,.32)" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.5 23.5h7c-.4-2.2-2-3.3-3.5-3.3s-3.1 1.1-3.5 3.3Z" fill="#fff"/></svg>
+            <strong id="pendingCount" class="app-count-badge">0</strong>
+          </div>
           <span class="app-icon-label">Pending</span>
         </div>
-        <div class="app-icon-tile clickable" onclick="go('sites')" role="button" tabindex="0" aria-label="Sites">
-          <div class="app-squircle ic-cyan">📍<strong id="siteCount" class="app-count-badge">0</strong></div>
-          <span class="app-icon-label">Sites</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('dtr')" role="button" tabindex="0" aria-label="DTR">
-          <div class="app-squircle ic-blue">⏰<strong id="dtrCount" class="app-count-badge">0</strong></div>
-          <span class="app-icon-label">DTR</span>
-        </div>
         <div class="app-icon-tile clickable" onclick="go('notices')" role="button" tabindex="0" aria-label="Notifications">
-          <div class="app-squircle ic-rose">🔔<strong id="noticeCount" class="app-count-badge">0</strong></div>
+          <div class="app-squircle ic-rose">
+            <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 5.5c-4 0-6.8 3-6.8 7.1v4.4L7 20.5h18l-2.2-3.5v-4.4c0-4.1-2.8-7.1-6.8-7.1Z" fill="rgba(255,255,255,.92)"/><path d="M13.3 22.8a2.8 2.8 0 0 0 5.4 0" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <strong id="noticeCount" class="app-count-badge">0</strong>
+          </div>
           <span class="app-icon-label">Notices</span>
         </div>
-        <div class="app-icon-tile clickable" onclick="go('schedule')" role="button" tabindex="0" aria-label="Schedule">
-          <div class="app-squircle ic-sky">📅</div>
-          <span class="app-icon-label">Schedule</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('units')" role="button" tabindex="0" aria-label="Units">
-          <div class="app-squircle ic-eesi">🛗</div>
-          <span class="app-icon-label">Units</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('travel')" role="button" tabindex="0" aria-label="Travel Flights and Ship Booking">
-          <div class="app-squircle ic-sky">✈️</div>
-          <span class="app-icon-label">Flights &amp; Ship</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('announcements')" role="button" tabindex="0" aria-label="Announcements">
-          <div class="app-squircle ic-amber">📢</div>
-          <span class="app-icon-label">Announce</span>
-        </div>
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;">
+      <div id="appDrawerSwipeBar" class="app-drawer-swipe-bar" onclick="openAppDrawer()" role="button" tabindex="0" aria-label="Swipe up or tap to open all apps drawer">
+        <span class="app-drawer-swipe-pill" aria-hidden="true"></span>
+        <span class="app-drawer-swipe-txt">⌃ Swipe up or tap for All Apps</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;">
         <h2 style="margin:0;">📸 Time In / Out Share Feed</h2>
         <button class="gray small-btn" type="button" onclick="go('dtr');dtrTab('time_log')">Open feed</button>
       </div>
       <div id="homeShareFeed" class="card"><p class="muted" style="margin:0;">No Time In / Out uploads yet.</p></div>
       <h2>Timeline</h2>
       <div id="homeTimeline" class="card"><p class="muted">Timeline items will appear here.</p></div>
-      <h2>Quick access</h2>
-      <div id="homeQuickGrid" class="app-launcher-grid">
-        <div class="app-icon-tile clickable admin-only hidden" onclick="go('admin')" role="button" tabindex="0">
-          <div class="app-squircle ic-slate">⚙️</div>
-          <span class="app-icon-label">Admin</span>
-        </div>
-        <div class="app-icon-tile clickable manager-only hidden" onclick="go('live-map')" role="button" tabindex="0">
-          <div class="app-squircle ic-violet">🗺️</div>
-          <span class="app-icon-label">Live Map</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('sites')" role="button" tabindex="0">
-          <div class="app-squircle ic-cyan">📍</div>
-          <span class="app-icon-label">Sites</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('units')" role="button" tabindex="0">
-          <div class="app-squircle ic-eesi">🛗</div>
-          <span class="app-icon-label">Units</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('dtr')" role="button" tabindex="0">
-          <div class="app-squircle ic-blue">⏰</div>
-          <span class="app-icon-label">DTR</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="openPayrollPage()" role="button" tabindex="0">
-          <div class="app-squircle ic-emerald">💵</div>
-          <span class="app-icon-label">Payroll</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('travel')" role="button" tabindex="0">
-          <div class="app-squircle ic-sky">✈️</div>
-          <span class="app-icon-label">Travel</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('travel');switchTravelTab('ship')" role="button" tabindex="0">
-          <div class="app-squircle ic-teal">🚢</div>
-          <span class="app-icon-label">Ship Book</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('dtr');dtrTab('time_log')" role="button" tabindex="0">
-          <div class="app-squircle ic-teal">📸</div>
-          <span class="app-icon-label">Time Log</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('reports')" role="button" tabindex="0">
-          <div class="app-squircle ic-sky">📄</div>
-          <span class="app-icon-label">Reports</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="openPmsQuickShortcut()" role="button" tabindex="0">
-          <div class="app-squircle ic-green">✅</div>
-          <span class="app-icon-label">PMS</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('notes')" role="button" tabindex="0">
-          <div class="app-squircle ic-indigo">📌</div>
-          <span class="app-icon-label">Notes</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="openReportSearchView()" role="button" tabindex="0">
-          <div class="app-squircle ic-slate">🔍</div>
-          <span class="app-icon-label">Search</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('leave')" role="button" tabindex="0">
-          <div class="app-squircle ic-orange">🌴</div>
-          <span class="app-icon-label">Leave</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="go('announcements')" role="button" tabindex="0">
-          <div class="app-squircle ic-amber">📢</div>
-          <span class="app-icon-label">Announce</span>
-        </div>
-        <div class="app-icon-tile clickable" onclick="openTroubleUnitsFilter()" role="button" tabindex="0">
-          <div class="app-squircle ic-red">🚨</div>
-          <span class="app-icon-label">Alerts</span>
-        </div>
-      </div>
     </div></section>
 
     <section class="page manager-only hidden" id="page-members"><div class="ct">
@@ -1698,7 +1677,10 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     <section class="page hidden" id="page-schedule"><div class="ct">
       <div class="site-header">
         <h1 class="title">📅 Schedule</h1>
-        <button class="btn manager-only hidden" type="button" id="toggleScheduleFormBtn" style="font-size:20px;width:44px;padding:0;display:grid;place-items:center;" aria-label="Add schedule">＋</button>
+        <div class="inline-actions" style="margin-top:0;align-items:center;">
+          <button class="gray small-btn" type="button" onclick="go('home')">← Home</button>
+          <button class="btn manager-only hidden" type="button" id="toggleScheduleFormBtn" style="font-size:20px;width:44px;padding:0;display:grid;place-items:center;" aria-label="Add schedule">＋</button>
+        </div>
       </div>
       <div class="tabs" id="scheduleFilterTabs" style="margin-bottom:8px;">
         <button class="tab active" type="button" data-sch-filter="all" onclick="setScheduleFilter('all')">All</button>
@@ -1716,7 +1698,10 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     <section class="page hidden" id="page-units"><div class="ct">
       <div class="site-header">
         <h1 class="title">🛗 Units</h1>
-        <button class="btn" type="button" id="toggleUnitFormBtn" style="font-size:20px;width:44px;padding:0;display:grid;place-items:center;" aria-label="Add unit">＋</button>
+        <div class="inline-actions" style="margin-top:0;align-items:center;">
+          <button class="gray small-btn" type="button" onclick="go('home')">← Home</button>
+          <button class="btn" type="button" id="toggleUnitFormBtn" style="font-size:20px;width:44px;padding:0;display:grid;place-items:center;" aria-label="Add unit">＋</button>
+        </div>
       </div>
       <div class="tabs" id="unitsRegionTabs">
         <button class="tab active" type="button" data-units-region="ALL">All Regions</button>
@@ -1746,6 +1731,10 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
 
     <section class="page hidden" id="page-reports">
       <div class="ct">
+        <div class="site-header" style="margin-bottom:8px;">
+          <h1 class="title" style="margin:0;">📄 Reports &amp; PMS</h1>
+          <button class="gray small-btn" type="button" onclick="go('home')">← Home</button>
+        </div>
         <div class="tabs" id="reportTypeTabs">
           <button class="tab active" type="button" data-report-type="service">Services Report</button>
           <button class="tab" type="button" data-report-type="delivery">Delivery Report</button>
@@ -1901,7 +1890,10 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     <section class="page hidden" id="page-sites"><div class="ct">
       <div class="site-header">
         <h1 class="title">📍 Work sites</h1>
-        <button class="btn manager-only hidden" type="button" id="openAddSite">Add site</button>
+        <div class="inline-actions" style="margin-top:0;align-items:center;">
+          <button class="gray small-btn" type="button" onclick="go('home')">← Home</button>
+          <button class="btn manager-only hidden" type="button" id="openAddSite">Add site</button>
+        </div>
       </div>
       <div class="card site-filters-card">
         <div class="site-filter-label">Region</div>
@@ -1936,6 +1928,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <div class="site-header">
         <h1 class="title">⏰ Daily Time Record</h1>
         <div class="inline-actions" style="margin-top:0;">
+          <button class="gray small-btn" type="button" onclick="go('home')">← Home</button>
           <button class="btn small-btn" type="button" onclick="exportData('dtr',{format:'pdf'})">📑 Export PDF</button>
           <button class="gray small-btn" type="button" onclick="exportData('dtr',{format:'xlsx'})">📊 Export XLSX</button>
         </div>
@@ -2077,7 +2070,8 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
 
     <section class="page hidden" id="page-payroll"><div class="ct">
       <div class="site-header" style="margin-bottom:10px;">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button class="gray small-btn" type="button" onclick="go('home')">← Home</button>
           <button class="gray small-btn" type="button" onclick="go('dtr')">← Back to DTR</button>
           <h1 class="title" style="margin:0;">💵 Payroll</h1>
         </div>
@@ -2288,7 +2282,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     </div></section>
 
     <section class="page hidden" id="page-notes"><div class="ct">
-      <h1 class="title">📌 Notes &amp; recommendations</h1>
+      <div class="site-header"><h1 class="title">📌 Notes &amp; recommendations</h1><button class="gray small-btn" type="button" onclick="go('home')">← Home</button></div>
       <div class="tabs">
         <button id="notesTab" class="tab active" type="button" onclick="switchNoteTab('notes')">Notes</button>
         <button id="recsTab" class="tab" type="button" onclick="switchNoteTab('recs')">Recommendations</button>
@@ -2339,7 +2333,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     </div></section>
 
     <section class="page hidden" id="page-profile"><div class="ct">
-      <h1 class="title">👤 Personal information</h1>
+      <div class="site-header"><h1 class="title">👤 Personal information</h1><button class="gray small-btn" type="button" onclick="go('home')">← Home</button></div>
       <div class="card">
         <div id="coverPreview" class="cover"><span>Cover picture</span></div>
         <div class="photo-row">
@@ -2385,7 +2379,10 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <div class="ct">
         <div class="site-header">
           <h1 class="title">🌴 Leave</h1>
-          <button id="toggleLeaveFormBtn" class="btn" type="button" style="font-size:20px;width:44px;padding:0;display:grid;place-items:center;" aria-label="Request leave">＋</button>
+          <div class="inline-actions" style="margin-top:0;align-items:center;">
+            <button class="gray small-btn" type="button" onclick="go('home')">← Home</button>
+            <button id="toggleLeaveFormBtn" class="btn" type="button" style="font-size:20px;width:44px;padding:0;display:grid;place-items:center;" aria-label="Request leave">＋</button>
+          </div>
         </div>
         <div class="card">
           <h2 style="margin-top:0">Annual leave balance</h2>
@@ -2406,6 +2403,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <div class="site-header" style="flex-wrap:wrap;gap:8px;">
         <h1 class="title">🔔 Notifications</h1>
         <div class="inline-actions" style="margin-top:0;">
+          <button class="gray small-btn" type="button" onclick="go('home')">← Home</button>
           <button id="markAllNoticesReadBtn" class="btn small-btn" type="button" onclick="markAllNoticesRead()">✓ Mark all read</button>
           <button id="deleteAllNoticesBtn" class="red small-btn" type="button" onclick="deleteAllNotices()">🗑 Delete all</button>
         </div>
@@ -2585,7 +2583,161 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     <button class="gray small-btn" type="button" onclick="dismissAndroidInstallBanner()" aria-label="Dismiss install banner">✕</button>
   </div>
 
-  <nav class="bottom">
+  <div id="appDrawerOverlay" class="app-drawer-back hidden" role="dialog" aria-modal="true" aria-labelledby="appDrawerTitle">
+    <div id="appDrawerSheet" class="app-drawer-sheet">
+      <div id="appDrawerHandle" class="app-drawer-handle-wrap" title="Drag down to close">
+        <div class="app-drawer-handle"></div>
+      </div>
+      <div class="app-drawer-head">
+        <h2 id="appDrawerTitle">All Apps &amp; Tabs</h2>
+        <button class="gray small-btn" type="button" onclick="closeAppDrawer()" aria-label="Close app drawer">✕ Close</button>
+      </div>
+      <div class="app-drawer-search-wrap">
+        <input id="appDrawerSearch" type="search" autocomplete="off" placeholder="Search tabs (DTR, Flights, Ship, Sites, Units, PMS…)" aria-label="Search app tabs" oninput="filterAppDrawer(this.value)">
+        <button id="appDrawerSearchClear" class="gray small-btn hidden" type="button" aria-label="Clear search">✕</button>
+      </div>
+      <div id="appDrawerBody" class="app-drawer-body">
+        <div id="appDrawerRecentWrap" class="app-drawer-recent-wrap hidden">
+          <div class="app-drawer-section-label">Recently Used</div>
+          <div id="appDrawerRecentGrid" class="app-launcher-grid"></div>
+        </div>
+        <div id="appDrawerAllLabel" class="app-drawer-section-label">All EESI Apps &amp; Tabs</div>
+        <div id="appDrawerGrid" class="app-launcher-grid">
+          <div class="app-icon-tile clickable" data-drawer-tab="home" data-drawer-label="home dashboard timeline feed weather" onclick="launchAppFromDrawer('home',()=>go('home'))" role="button" tabindex="0">
+            <div class="app-squircle ic-blue"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M5.5 14.5 16 6l10.5 8.5V25a1.8 1.8 0 0 1-1.8 1.8h-5.2v-6.3h-7v6.3H7.3A1.8 1.8 0 0 1 5.5 25V14.5Z" fill="rgba(255,255,255,.92)"/></svg></div>
+            <span class="app-icon-label">Home</span>
+          </div>
+          <div class="app-icon-tile clickable admin-only hidden" data-drawer-tab="admin" data-drawer-label="admin panel roles users settings" onclick="launchAppFromDrawer('admin',()=>go('admin'))" role="button" tabindex="0">
+            <div class="app-squircle ic-slate"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 9.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm0 9.5a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z" fill="#fff"/><path d="M14.2 4.5h3.6l.6 2.8a9.2 9.2 0 0 1 2.2.9l2.4-1.5 2.5 2.5-1.5 2.4c.4.7.7 1.4.9 2.2l2.8.6v3.6l-2.8.6a9.2 9.2 0 0 1-.9 2.2l1.5 2.4-2.5 2.5-2.4-1.5c-.7.4-1.4.7-2.2.9l-.6 2.8h-3.6l-.6-2.8a9.2 9.2 0 0 1-2.2-.9l-2.4 1.5-2.5-2.5 1.5-2.4a9.2 9.2 0 0 1-.9-2.2l-2.8-.6v-3.6l2.8-.6c.2-.8.5-1.5.9-2.2L6.5 9.2 9 6.7l2.4 1.5c.7-.4 1.4-.7 2.2-.9l.6-2.8Z" stroke="rgba(255,255,255,.85)" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+            <span class="app-icon-label">Admin</span>
+          </div>
+          <div class="app-icon-tile clickable manager-only hidden" data-drawer-tab="live-map" data-drawer-label="live map gps chart region tracking" onclick="launchAppFromDrawer('live-map',()=>go('live-map'))" role="button" tabindex="0">
+            <div class="app-squircle ic-violet"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M5 8.5 12.2 6l7.6 2.7L27 6v17.5L19.8 26l-7.6-2.7L5 26V8.5Z" fill="rgba(255,255,255,.26)" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.2 6v17.3M19.8 8.7V26" stroke="rgba(255,255,255,.7)" stroke-width="1.6"/><circle cx="16" cy="14" r="2.8" fill="#fde047"/></svg></div>
+            <span class="app-icon-label">Live Map</span>
+          </div>
+          <div class="app-icon-tile clickable manager-only hidden" data-drawer-tab="members" data-drawer-label="members team staff directory" onclick="launchAppFromDrawer('members',()=>go('members'))" role="button" tabindex="0">
+            <div class="app-squircle ic-indigo"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="12" cy="11" r="4.2" fill="#fff"/><path d="M5 24.5c0-3.6 3.1-6.2 7-6.2s7 2.6 7 6.2" fill="rgba(255,255,255,.92)"/><circle cx="21.5" cy="12" r="3.2" fill="rgba(255,255,255,.72)"/><path d="M19.2 19c2.9.4 5.8 2.3 5.8 5.2H18.5" stroke="rgba(255,255,255,.82)" stroke-width="2" stroke-linecap="round"/></svg><strong id="drawerMemberCount" class="app-count-badge">0</strong></div>
+            <span class="app-icon-label">Members</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="online" data-drawer-label="online offline status active" onclick="launchAppFromDrawer('online',()=>go('online'))" role="button" tabindex="0">
+            <div class="app-squircle ic-green"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10.5" stroke="rgba(255,255,255,.45)" stroke-width="1.8"/><circle cx="16" cy="16" r="6.5" stroke="rgba(255,255,255,.78)" stroke-width="2"/><circle cx="16" cy="16" r="3.4" fill="#fff"/></svg><strong id="drawerOnlineCount" class="app-count-badge">0</strong></div>
+            <span class="app-icon-label">Online</span>
+          </div>
+          <div class="app-icon-tile clickable manager-only hidden" data-drawer-tab="pending" data-drawer-label="pending approvals registration" onclick="launchAppFromDrawer('pending',()=>go('pending'))" role="button" tabindex="0">
+            <div class="app-squircle ic-amber"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M9 6h14M9 26h14" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M10.5 6.5c0 5 5.5 6.8 5.5 9.5s-5.5 4.5-5.5 9.5h11c0-5-5.5-6.8-5.5-9.5s5.5-4.5 5.5-9.5h-11Z" fill="rgba(255,255,255,.32)" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.5 23.5h7c-.4-2.2-2-3.3-3.5-3.3s-3.1 1.1-3.5 3.3Z" fill="#fff"/></svg><strong id="drawerPendingCount" class="app-count-badge">0</strong></div>
+            <span class="app-icon-label">Pending</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="notices" data-drawer-label="notices notifications inbox" onclick="launchAppFromDrawer('notices',()=>go('notices'))" role="button" tabindex="0">
+            <div class="app-squircle ic-rose"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 5.5c-4 0-6.8 3-6.8 7.1v4.4L7 20.5h18l-2.2-3.5v-4.4c0-4.1-2.8-7.1-6.8-7.1Z" fill="rgba(255,255,255,.92)"/><path d="M13.3 22.8a2.8 2.8 0 0 0 5.4 0" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg><strong id="drawerNoticeCount" class="app-count-badge">0</strong></div>
+            <span class="app-icon-label">Notices</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="sites" data-drawer-label="sites locations buildings projects map" onclick="launchAppFromDrawer('sites',()=>go('sites'))" role="button" tabindex="0">
+            <div class="app-squircle ic-cyan"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 4.5c-5 0-9 3.9-9 8.8 0 6.3 9 14.2 9 14.2s9-7.9 9-14.2c0-4.9-4-8.8-9-8.8Z" fill="rgba(255,255,255,.94)"/><circle cx="16" cy="13.2" r="3.4" fill="#0369a1"/></svg><strong id="drawerSiteCount" class="app-count-badge">0</strong></div>
+            <span class="app-icon-label">Sites</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="units" data-drawer-label="units elevators escalators equipment manual" onclick="launchAppFromDrawer('units',()=>go('units'))" role="button" tabindex="0">
+            <div class="app-squircle ic-eesi"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="7" y="5" width="18" height="22" rx="3.2" fill="rgba(255,255,255,.22)" stroke="#fff" stroke-width="2"/><path d="M16 8v16M11.5 13l2-2.5 2 2.5M18.5 19l2 2.5 2-2.5" stroke="#ffe500" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <span class="app-icon-label">Units</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="schedule" data-drawer-label="schedule shifts duty roster" onclick="launchAppFromDrawer('schedule',()=>go('schedule'))" role="button" tabindex="0">
+            <div class="app-squircle ic-sky"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="5.5" y="7" width="21" height="19" rx="3.5" fill="rgba(255,255,255,.24)" stroke="#fff" stroke-width="2"/><path d="M5.5 12.5h21M11 5v4M21 5v4" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/><rect x="10" y="16" width="4" height="3.5" rx="1" fill="#fff"/><rect x="17.5" y="16" width="4" height="3.5" rx="1" fill="rgba(255,255,255,.7)"/></svg></div>
+            <span class="app-icon-label">Schedule</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="dtr" data-drawer-label="dtr daily time record attendance hours" onclick="launchAppFromDrawer('dtr',()=>go('dtr'))" role="button" tabindex="0">
+            <div class="app-squircle ic-blue"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="10.2" fill="rgba(255,255,255,.24)" stroke="#fff" stroke-width="2.1"/><path d="M16 10.2v6.1l4.2 2.4" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg><strong id="drawerDtrCount" class="app-count-badge">0</strong></div>
+            <span class="app-icon-label">DTR</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="timemark" data-drawer-label="timemark camera gps stamp clock in out selfie" onclick="launchAppFromDrawer('timemark',()=>openTimemarkFromDrawer())" role="button" tabindex="0">
+            <div class="app-squircle ic-amber"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="5.5" y="8.5" width="21" height="16" rx="3.2" fill="rgba(255,255,255,.24)" stroke="#fff" stroke-width="1.9"/><circle cx="16" cy="16.5" r="4.5" stroke="#fff" stroke-width="2"/><circle cx="22.5" cy="12" r="1.2" fill="#fff"/><path d="M12.2 6h7.6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></div>
+            <span class="app-icon-label">Timemark</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="time_log" data-drawer-label="time log in out feed punch" onclick="launchAppFromDrawer('time_log',()=>{go('dtr');dtrTab('time_log')})" role="button" tabindex="0">
+            <div class="app-squircle ic-teal"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6 11.5a2.5 2.5 0 0 1 2.5-2.5h3l1.7-2.2h5.6L20.5 9h3A2.5 2.5 0 0 1 26 11.5v11a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 6 22.5v-11Z" fill="rgba(255,255,255,.26)" stroke="#fff" stroke-width="1.9"/><circle cx="16" cy="16.8" r="4.2" fill="#fff"/></svg></div>
+            <span class="app-icon-label">Time Log</span>
+          </div>
+          <div class="app-icon-tile clickable time-pics-only hidden" data-drawer-tab="time_pics" data-drawer-label="time photos pictures separated employee verification" onclick="launchAppFromDrawer('time_pics',()=>{go('dtr');dtrTab('time_pics')})" role="button" tabindex="0">
+            <div class="app-squircle ic-violet"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="5.5" y="7" width="21" height="18" rx="3" fill="rgba(255,255,255,.22)" stroke="#fff" stroke-width="1.9"/><circle cx="12" cy="13" r="2.1" fill="#fff"/><path d="m7.5 22.5 5.2-5.4 3.5 3.2 4-4.2 4.3 6.4H7.5Z" fill="rgba(255,255,255,.88)"/></svg></div>
+            <span class="app-icon-label">Time Photos</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="dtr_preview" data-drawer-label="half sheet dtr print jpeg pdf export" onclick="launchAppFromDrawer('dtr_preview',()=>{go('dtr');dtrTab('preview')})" role="button" tabindex="0">
+            <div class="app-squircle ic-slate"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="7" y="5.5" width="18" height="21" rx="2.5" fill="rgba(255,255,255,.24)" stroke="#fff" stroke-width="1.9"/><path d="M10.5 11h11M10.5 15h11M10.5 19h7" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+            <span class="app-icon-label">Half-Sheet</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="payroll" data-drawer-label="payroll payslip salary 15th 30th" onclick="launchAppFromDrawer('payroll',()=>openPayrollPage())" role="button" tabindex="0">
+            <div class="app-squircle ic-emerald"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="4.8" y="8.5" width="22.4" height="15" rx="3" fill="rgba(255,255,255,.26)" stroke="#fff" stroke-width="1.9"/><circle cx="16" cy="16" r="3.4" fill="#fff"/><path d="M8.5 12h1.6M21.9 20h1.6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></div>
+            <span class="app-icon-label">Payroll</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="travel" data-drawer-label="travel cheapest flights airfare booking" onclick="launchAppFromDrawer('travel',()=>{go('travel');switchTravelTab('flight')})" role="button" tabindex="0">
+            <div class="app-squircle ic-sky"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M26 7.5 18.2 15.3l3.6 9.5-2.3 1.7-4.7-7.7-4.5 4.5.7 2.8-1.8 1.2-2-3.5-3.5-2 1.2-1.8 2.8.7 4.5-4.5-7.7-4.7 1.7-2.3 9.5 3.6L24.5 6a1.1 1.1 0 0 1 1.5 1.5Z" fill="#fff"/></svg></div>
+            <span class="app-icon-label">Flights</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="ship" data-drawer-label="ship book ferry vessel sea travel" onclick="launchAppFromDrawer('ship',()=>{go('travel');switchTravelTab('ship')})" role="button" tabindex="0">
+            <div class="app-squircle ic-teal"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M9 12.5h14l2 5.5-9 3.5-9-3.5 2-5.5Z" fill="rgba(255,255,255,.92)"/><path d="M12.5 8.5h7v4h-7v-4Z" fill="rgba(255,255,255,.68)"/><path d="M5.5 24c2.2 1.4 4.2 1.4 6.5 0 2.2 1.4 4.2 1.4 6.5 0 2.2 1.4 4.3 1.4 6.5 0" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></div>
+            <span class="app-icon-label">Ship Book</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="travel_bookings" data-drawer-label="team bookings tickets itinerary travel log" onclick="launchAppFromDrawer('travel_bookings',()=>{go('travel');switchTravelTab('bookings')})" role="button" tabindex="0">
+            <div class="app-squircle ic-cyan"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="6" y="9" width="20" height="14" rx="2.8" fill="rgba(255,255,255,.24)" stroke="#fff" stroke-width="1.9"/><path d="M11 9v14M15.5 13.5h6.5M15.5 18h5" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></div>
+            <span class="app-icon-label">Tickets</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="service_report" data-drawer-label="service reports maintenance repair job" onclick="launchAppFromDrawer('service_report',()=>openReportsDirect('service'))" role="button" tabindex="0">
+            <div class="app-squircle ic-blue"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M8.5 5.5h10.5L23.5 10v16.5h-15V5.5Z" fill="rgba(255,255,255,.26)" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"/><path d="M18.5 5.5V10h5M11.5 14.5h9M11.5 18.5h9M11.5 22.5h6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></div>
+            <span class="app-icon-label">Service Rep</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="delivery_report" data-drawer-label="delivery reports parts materials" onclick="launchAppFromDrawer('delivery_report',()=>openReportsDirect('delivery'))" role="button" tabindex="0">
+            <div class="app-squircle ic-orange"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 5.5 26 10.5v11L16 26.5 6 21.5v-11L16 5.5Z" fill="rgba(255,255,255,.24)" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"/><path d="m6 10.5 10 5 10-5M16 15.5v11" stroke="#fff" stroke-width="1.8"/></svg></div>
+            <span class="app-icon-label">Delivery</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="pms" data-drawer-label="pms checklist preventive maintenance records" onclick="launchAppFromDrawer('pms',()=>openPmsQuickShortcut())" role="button" tabindex="0">
+            <div class="app-squircle ic-green"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="7" y="6.5" width="18" height="20" rx="3" fill="rgba(255,255,255,.26)" stroke="#fff" stroke-width="1.9"/><path d="M12 5.5h8v2.8h-8V5.5Z" fill="#fff"/><path d="m11.5 16.5 3 3 6.2-6.2" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <span class="app-icon-label">PMS</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="notes" data-drawer-label="notes field memo" onclick="launchAppFromDrawer('notes',()=>{go('notes');switchNoteTab('notes')})" role="button" tabindex="0">
+            <div class="app-squircle ic-indigo"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="6.5" y="6" width="19" height="20" rx="3.2" fill="rgba(255,255,255,.26)" stroke="#fff" stroke-width="1.9"/><path d="M10.5 12h11M10.5 16.5h11M10.5 21h7" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></div>
+            <span class="app-icon-label">Notes</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="recommendations" data-drawer-label="recommendations parts replacement findings" onclick="launchAppFromDrawer('recommendations',()=>{go('notes');switchNoteTab('recs')})" role="button" tabindex="0">
+            <div class="app-squircle ic-amber"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 6a7.2 7.2 0 0 0-4.2 13v2.5a1.5 1.5 0 0 0 1.5 1.5h5.4a1.5 1.5 0 0 0 1.5-1.5V19A7.2 7.2 0 0 0 16 6Z" fill="rgba(255,255,255,.92)"/><path d="M13 25.8h6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg></div>
+            <span class="app-icon-label">Recommend</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="search" data-drawer-label="search reports records files" onclick="launchAppFromDrawer('search',()=>openReportSearchView())" role="button" tabindex="0">
+            <div class="app-squircle ic-slate"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="7" fill="rgba(255,255,255,.22)" stroke="#fff" stroke-width="2.2"/><path d="m19.3 19.3 6.2 6.2" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg></div>
+            <span class="app-icon-label">Search</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="leave" data-drawer-label="leave application vacation sick" onclick="launchAppFromDrawer('leave',()=>go('leave'))" role="button" tabindex="0">
+            <div class="app-squircle ic-orange"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="14" r="5" fill="#fff"/><path d="M5 23.5c3-2.5 6.8-3.8 11-3.8s8 1.3 11 3.8" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><path d="M16 5v2.2M23 7.5l-1.5 1.5M9 7.5l1.5 1.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></div>
+            <span class="app-icon-label">Leave</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="holidays" data-drawer-label="holidays calendar philippine national christian regional" onclick="launchAppFromDrawer('holidays',()=>openHolidayCalendarSheet('all'))" role="button" tabindex="0">
+            <div class="app-squircle ic-rose"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="5.5" y="7" width="21" height="19" rx="3.5" fill="rgba(255,255,255,.24)" stroke="#fff" stroke-width="2"/><path d="M5.5 12.5h21M11 5v4M21 5v4" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/><path d="m16 15.3 1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.1-2.2 1.1.4-2.4-1.7-1.7 2.4-.3L16 15.3Z" fill="#fff"/></svg></div>
+            <span class="app-icon-label">Holidays</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="announcements" data-drawer-label="announcements bulletins news" onclick="launchAppFromDrawer('announcements',()=>go('announcements'))" role="button" tabindex="0">
+            <div class="app-squircle ic-amber"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M7 13.5v5l14 4.5V9L7 13.5Z" fill="rgba(255,255,255,.94)"/><path d="M23 12.5c1.8 1 1.8 6 0 7M10 19.5l1.4 5h2.8l-1-4.2" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <span class="app-icon-label">Announce</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="alerts" data-drawer-label="alerts trouble units shutdown repair" onclick="launchAppFromDrawer('alerts',()=>openTroubleUnitsFilter())" role="button" tabindex="0">
+            <div class="app-squircle ic-red"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M16 5.8 5.2 24.8h21.6L16 5.8Z" fill="rgba(255,255,255,.26)" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M16 12.5v5.8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="21.6" r="1.4" fill="#fff"/></svg></div>
+            <span class="app-icon-label">Alerts</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="chat" data-drawer-label="chat messages calls team" onclick="launchAppFromDrawer('chat',()=>go('chat'))" role="button" tabindex="0">
+            <div class="app-squircle ic-blue"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6.5 9.5a3.5 3.5 0 0 1 3.5-3.5h12a3.5 3.5 0 0 1 3.5 3.5v9a3.5 3.5 0 0 1-3.5 3.5h-7.5l-4.8 3.6v-3.6H10a3.5 3.5 0 0 1-3.5-3.5v-9Z" fill="rgba(255,255,255,.94)"/><circle cx="12" cy="14" r="1.3" fill="#1d4ed8"/><circle cx="16" cy="14" r="1.3" fill="#1d4ed8"/><circle cx="20" cy="14" r="1.3" fill="#1d4ed8"/></svg></div>
+            <span class="app-icon-label">Chat</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="profile" data-drawer-label="profile account signature avatar" onclick="launchAppFromDrawer('profile',()=>go('profile'))" role="button" tabindex="0">
+            <div class="app-squircle ic-indigo"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="11.5" r="4.5" fill="#fff"/><path d="M7.5 25c0-4 3.8-6.8 8.5-6.8s8.5 2.8 8.5 6.8" fill="rgba(255,255,255,.88)"/></svg></div>
+            <span class="app-icon-label">Profile</span>
+          </div>
+          <div class="app-icon-tile clickable" data-drawer-tab="settings" data-drawer-label="settings display sound theme pin" onclick="closeAppDrawer();toggleSettingsMenu()" role="button" tabindex="0">
+            <div class="app-squircle ic-slate"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="4" fill="#fff"/><path d="M8 10h16M8 16h16M8 22h16" stroke="rgba(255,255,255,.45)" stroke-width="1.8" stroke-linecap="round"/><circle cx="11" cy="10" r="2.1" fill="#fff"/><circle cx="21" cy="22" r="2.1" fill="#fff"/></svg></div>
+            <span class="app-icon-label">Settings</span>
+          </div>
+        </div>
+        <div id="appDrawerEmpty" class="app-drawer-empty hidden">No matching tabs found.</div>
+      </div>
+    </div>
+  </div>
+
+  <nav id="bottomNavBar" class="bottom">
     <button type="button" data-page="home" class="active" onclick="go('home')"><span>🏠</span>Home</button>
     <button type="button" data-page="schedule" onclick="go('schedule')"><span>📅</span>Schedule</button>
     <button type="button" data-page="units" onclick="go('units')"><span>🛗</span>Units</button>

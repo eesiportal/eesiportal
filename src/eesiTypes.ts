@@ -238,6 +238,8 @@ export const runtime = {
   payslipsTableMissing: false,
   travelBookingsTableMissing: false,
   travelMode: "flight" as "flight" | "ship" | "bookings",
+  launcherPrefsTableMissing: false,
+  recentDrawerTabs: [] as string[],
   editingPayslipId: null as string | null,
   activeDtrSigDataUrl: "" as string,
   amcbSeedAttempted: false,
