@@ -147,27 +147,53 @@ main:has(#page-dtr:not(.hidden) #dtrPreview:not(.hidden)){max-width:1180px}
 @keyframes sitePinPulse{0%{transform:scale(.6);opacity:.95}100%{transform:scale(2.15);opacity:0}}
 .item.unread-notice{border-left:4px solid var(--cyan);box-shadow:0 0 18px rgba(47,140,255,.32)}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.app-launcher-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 6px;padding:4px 0}
-@media(min-width:600px){.app-launcher-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:14px 10px}}
+.app-launcher-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 6px;padding:6px 0}
+@media(min-width:600px){.app-launcher-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:16px 10px}}
 @media(max-width:340px){.app-launcher-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .app-icon-tile{
-  display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;
-  padding:6px 4px;border-radius:14px;cursor:pointer;position:relative;user-select:none;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:14px;
+  padding:8px 4px 6px;border-radius:16px;cursor:pointer;position:relative;user-select:none;
   background:transparent;border:0;box-shadow:none;min-width:0;text-align:center;
-  transition:transform .16s ease,background .18s ease;
+  transition:transform .18s cubic-bezier(.22,1,.36,1),background .2s ease;
 }
-.app-icon-tile:hover{background:rgba(47,140,255,.1);transform:translateY(-2px)}
+.app-icon-tile:hover{background:rgba(47,140,255,.11);transform:translateY(-3px)}
 .app-icon-tile:active{transform:scale(.92)}
 .app-squircle{
   width:56px;height:56px;border-radius:16px;display:grid;place-items:center;position:relative;
-  font-size:27px;line-height:1;color:#fff;
-  border:1px solid rgba(255,255,255,.22);
-  box-shadow:0 6px 14px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.35);
+  font-size:27px;line-height:1;color:#fff;overflow:visible;
+  border:1px solid rgba(255,255,255,.32);
+  box-shadow:
+    0 10px 18px -4px rgba(0,0,0,.55),
+    0 3px 7px rgba(0,0,0,.35),
+    inset 0 1.5px 1px rgba(255,255,255,.58),
+    inset 0 -2px 4px rgba(0,0,0,.28);
+  text-shadow:0 2px 5px rgba(0,0,0,.35);
 }
 .app-squircle::before{
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(160deg,rgba(255,255,255,.24) 0%,rgba(255,255,255,0) 52%);
+  background:
+    radial-gradient(circle at 22% 16%,rgba(255,255,255,.45) 0%,rgba(255,255,255,0) 44%),
+    linear-gradient(164deg,rgba(255,255,255,.38) 0%,rgba(255,255,255,.1) 36%,rgba(255,255,255,0) 56%);
 }
+.app-squircle::after{
+  content:"";position:absolute;top:calc(100% + 2px);left:6%;right:6%;height:16px;
+  border-radius:10px 10px 15px 15px;pointer-events:none;
+  background:inherit;
+  transform:scaleY(-0.56);
+  transform-origin:top center;
+  opacity:.34;
+  filter:blur(1.2px) saturate(1.08);
+  -webkit-mask-image:linear-gradient(to top,rgba(0,0,0,.78) 0%,rgba(0,0,0,.18) 55%,rgba(0,0,0,0) 98%);
+  mask-image:linear-gradient(to top,rgba(0,0,0,.78) 0%,rgba(0,0,0,.18) 55%,rgba(0,0,0,0) 98%);
+}
+body.light .app-squircle{
+  box-shadow:
+    0 8px 16px -4px rgba(15,23,42,.3),
+    0 2px 5px rgba(15,23,42,.18),
+    inset 0 1.5px 1px rgba(255,255,255,.68),
+    inset 0 -2px 4px rgba(0,0,0,.2);
+}
+body.light .app-squircle::after{opacity:.25}
 .app-count-badge{
   position:absolute;top:-5px;right:-6px;min-width:21px;height:21px;padding:0 5px;
   border-radius:999px;background:#ef4444;color:#fff;font-size:11px;font-weight:800;
@@ -178,20 +204,27 @@ main:has(#page-dtr:not(.hidden) #dtrPreview:not(.hidden)){max-width:1180px}
   font-size:11.5px;font-weight:600;line-height:1.2;color:#e8f0ff;
   max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
 }
-.ic-blue{background:linear-gradient(145deg,#2563eb,#1d4ed8)}
+body.light .app-icon-label{color:#0f172a}
+.ic-blue{background:linear-gradient(145deg,#3b82f6,#1d4ed8)}
 .ic-green{background:linear-gradient(145deg,#22c55e,#15803d)}
-.ic-amber{background:linear-gradient(145deg,#f59e0b,#d97706)}
-.ic-cyan{background:linear-gradient(145deg,#06b6d4,#0369a1)}
-.ic-indigo{background:linear-gradient(145deg,#6366f1,#4338ca)}
-.ic-rose{background:linear-gradient(145deg,#f43f5e,#be123c)}
-.ic-emerald{background:linear-gradient(145deg,#10b981,#047857)}
-.ic-violet{background:linear-gradient(145deg,#8b5cf6,#6d28d9)}
-.ic-teal{background:linear-gradient(145deg,#14b8a6,#0f766e)}
-.ic-sky{background:linear-gradient(145deg,#0ea5e9,#0284c7)}
-.ic-slate{background:linear-gradient(145deg,#475569,#1e293b)}
-.ic-orange{background:linear-gradient(145deg,#fb923c,#ea580c)}
-.ic-red{background:linear-gradient(145deg,#ef4444,#b91c1c)}
-.ic-eesi{background:linear-gradient(145deg,#0f2a56,#1e6cf2);border-color:rgba(125,211,252,.45)}
+.ic-amber{background:linear-gradient(145deg,#fbbf24,#d97706)}
+.ic-cyan{background:linear-gradient(145deg,#22d3ee,#0369a1)}
+.ic-indigo{background:linear-gradient(145deg,#818cf8,#4338ca)}
+.ic-rose{background:linear-gradient(145deg,#fb7185,#be123c)}
+.ic-emerald{background:linear-gradient(145deg,#34d399,#047857)}
+.ic-violet{background:linear-gradient(145deg,#a78bfa,#6d28d9)}
+.ic-teal{background:linear-gradient(145deg,#2dd4bf,#0f766e)}
+.ic-sky{background:linear-gradient(145deg,#38bdf8,#0284c7)}
+.ic-slate{background:linear-gradient(145deg,#64748b,#1e293b)}
+.ic-orange{background:linear-gradient(145deg,#fb923c,#c2410c)}
+.ic-red{background:linear-gradient(145deg,#f87171,#b91c1c)}
+.ic-eesi{background:linear-gradient(145deg,#1d4ed8,#0f2a56);border-color:rgba(125,211,252,.5)}
+.time12-wrap{display:flex;align-items:center;gap:5px;width:100%}
+.time12-wrap select{min-width:0;padding:10px 6px;font-size:15px!important;text-align:center;flex:1}
+.time12-wrap .time12-ampm{flex:0 0 68px;font-weight:700}
+.time12-colon{font-weight:800;color:var(--muted);flex:none}
+.time12-clear{flex:none;min-width:34px!important;min-height:40px!important;padding:0 8px!important;font-size:15px!important;box-shadow:none}
+body.compact .time12-wrap select{padding:6px 4px;font-size:14px!important}
 .stat,.tile{padding:14px 10px;text-align:center;cursor:pointer;position:relative;overflow:hidden}
 .stat strong{display:block;font-size:24px;color:#2f8cff;font-weight:800}
 .stat span{font-size:12px;display:block;margin-top:4px;color:#8ea6cc}
@@ -539,21 +572,35 @@ section.page:not(#page-chat)>.ct>.deco-band{margin-top:auto}
 .tm-focus-ring.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
 .tm-shutter-flash{position:absolute;inset:0;background:#ffffff;opacity:0;pointer-events:none;z-index:10;transition:opacity .12s ease}
 .tm-shutter-flash.flash{opacity:.85}
-.tm-minimap-card{position:absolute;top:10px;left:10px;width:96px;height:96px;border-radius:11px;overflow:hidden;border:2px solid rgba(255,255,255,.92);box-shadow:0 6px 18px rgba(0,0,0,.5);background:#1e293b;z-index:4;pointer-events:none}
+.tm-minimap-card{position:absolute;top:12px;left:12px;width:clamp(92px,22%,118px);aspect-ratio:1/1;border-radius:10px;overflow:hidden;border:2px solid rgba(255,255,255,.96);box-shadow:0 6px 18px rgba(0,0,0,.52);background:#1e293b;z-index:4;pointer-events:none}
 .tm-minimap-card img{width:100%;height:100%;object-fit:cover;display:block}
-.tm-minimap-pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-70%);font-size:20px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.7))}
-.tm-minimap-brand{position:absolute;left:5px;bottom:3px;font-size:9px;font-weight:800;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.95);letter-spacing:.02em}
-.tm-right-rail{position:absolute;right:10px;bottom:14px;display:flex;flex-direction:column;gap:8px;align-items:center;z-index:5}
-.tm-rail-btn{width:40px!important;height:40px!important;min-width:40px!important;min-height:40px!important;padding:0!important;border-radius:50%!important;background:rgba(15,23,42,.72)!important;color:#fff!important;border:1px solid rgba(255,255,255,.38)!important;font-size:12px!important;font-weight:800!important;box-shadow:0 3px 10px rgba(0,0,0,.4)!important;display:grid!important;place-items:center!important;backdrop-filter:blur(8px)}
-.tm-stamp{position:absolute;left:10px;bottom:12px;max-width:calc(100% - 68px);z-index:4;color:#fff;text-shadow:0 1px 5px rgba(0,0,0,.95);pointer-events:auto}
-.tm-stamp-bar{display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,.95);color:#0f172a;border-radius:9px;padding:3px 8px 3px 4px;box-shadow:0 5px 16px rgba(0,0,0,.42);text-shadow:none;max-width:100%}
-.tm-stamp-badge{background:#fbbf24;color:#111827;font-weight:900;font-size:11px;padding:4px 8px;border-radius:6px;letter-spacing:.03em;white-space:nowrap;cursor:pointer}
+.tm-minimap-cone{position:absolute;left:50%;top:50%;width:72px;height:72px;transform:translate(-50%,-50%) rotate(210deg);transform-origin:center center;pointer-events:none}
+.tm-minimap-dot{position:absolute;left:50%;top:50%;width:14px;height:14px;border-radius:50%;background:#1a73e8;border:2.5px solid #ffffff;box-shadow:0 0 0 2px rgba(26,115,232,.35),0 2px 5px rgba(0,0,0,.6);transform:translate(-50%,-50%);pointer-events:none}
+.tm-minimap-brand{position:absolute;left:6px;bottom:3px;font-size:11px;font-weight:800;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.85);letter-spacing:-.01em}
+.tm-right-rail{position:absolute;right:10px;bottom:52px;display:flex;flex-direction:column;gap:8px;align-items:center;z-index:5}
+.tm-rail-btn{width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important;padding:0!important;border-radius:50%!important;background:rgba(15,23,42,.66)!important;color:#fff!important;border:1px solid rgba(255,255,255,.35)!important;font-size:12px!important;font-weight:800!important;box-shadow:0 3px 10px rgba(0,0,0,.4)!important;display:grid!important;place-items:center!important}
+.tm-stamp{position:absolute;left:12px;bottom:14px;max-width:calc(100% - 76px);z-index:4;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.95);pointer-events:auto}
+.tm-stamp-bar{display:inline-flex;align-items:center;gap:10px;background:repeating-linear-gradient(135deg,rgba(255,255,255,.97) 0px,rgba(255,255,255,.97) 3px,rgba(241,245,249,.95) 3px,rgba(241,245,249,.95) 6px);color:#0f2d5c;border-radius:10px;padding:6px 10px 6px 12px;box-shadow:0 5px 16px rgba(0,0,0,.42);text-shadow:none;max-width:100%}
+.tm-stamp-badge{background:#facc15;color:#111827;font-weight:900;font-size:10.5px;padding:3px 7px;border-radius:5px;letter-spacing:.03em;white-space:nowrap;cursor:pointer}
 .tm-stamp-badge.is-out{background:#f59e0b;color:#111827}
-.tm-stamp-clock{font-size:21px;font-weight:900;color:#0f172a;letter-spacing:-.02em;line-height:1;white-space:nowrap}
-.tm-stamp-logo{width:46px;height:25px;flex:none;display:inline-flex;align-items:center}
+.tm-stamp-clock-wrap{display:inline-flex;align-items:flex-start;gap:2px;color:#0f376e;line-height:1;white-space:nowrap}
+.tm-stamp-clock{font-size:28px;font-weight:900;color:#0f376e;letter-spacing:-.025em;line-height:.95}
+.tm-stamp-ampm{font-size:10px;font-weight:900;color:#0f376e;line-height:1;margin-top:2px;letter-spacing:.02em}
+.tm-stamp-logo{width:58px;height:32px;flex:none;display:inline-flex;align-items:center}
 .tm-stamp-logo svg{width:100%;height:100%;display:block}
+.tm-stamp-accent-block{margin-top:9px;border-left:3.5px solid #facc15;padding-left:9px;display:flex;flex-direction:column;gap:3px}
+.tm-stamp-date{font-size:13.5px;font-weight:800;line-height:1.25;color:#ffffff}
+.tm-stamp-addr{font-size:12px;font-weight:500;line-height:1.32;color:rgba(255,255,255,.96)}
 .tm-stamp-lines{margin-top:6px;font-size:12px;line-height:1.35;font-weight:600;color:#fff}
-.tm-stamp-code{display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:11px;font-weight:700;color:#e0f2fe}
+.tm-stamp-code{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:11.5px;font-weight:600;color:rgba(255,255,255,.8);text-shadow:0 1px 3px rgba(0,0,0,.92)}
+.tm-stamp-code svg{width:14px;height:14px;flex:none;opacity:.88}
+.tm-verified-edge{position:absolute;right:5px;top:38%;transform:translateY(-50%) rotate(180deg);writing-mode:vertical-rl;display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;color:rgba(255,255,255,.86);text-shadow:0 1px 3px rgba(0,0,0,.92);letter-spacing:.01em;z-index:4;pointer-events:none;white-space:nowrap}
+.tm-verified-edge svg{width:12px;height:12px;transform:rotate(90deg);flex:none;opacity:.9}
+.tm-watermark-br{position:absolute;right:11px;bottom:10px;z-index:4;text-align:right;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.92);line-height:1.05}
+.tm-watermark-br .tm-wm-by{font-size:9.5px;font-weight:600;color:rgba(255,255,255,.86)}
+.tm-watermark-br .tm-wm-brand{font-size:14.5px;font-weight:900;letter-spacing:-.02em}
+.tm-watermark-br .tm-wm-brand .tm-wm-time{color:#facc15}
+.tm-watermark-br .tm-wm-brand .tm-wm-mark{color:#ffffff}
 .tm-stamp-styled-note{display:inline-block;margin-bottom:5px;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:800;text-shadow:none}
 .tm-stamp-card-dark{background:rgba(9,16,32,.86);border-left:4px solid #3b82f6;border-radius:10px;padding:9px 11px;backdrop-filter:blur(6px)}
 .tm-stamp-card-report{background:rgba(255,255,255,.95);color:#0f172a;border-radius:9px;overflow:hidden;box-shadow:0 5px 18px rgba(0,0,0,.42);text-shadow:none;min-width:225px}
@@ -675,11 +722,17 @@ body.compact nav.bottom button span{font-size:16px}
   body.printing-leave .leave-preview-actions{display:none!important}
   body.printing-payslip .page{display:none!important}
   body.printing-payslip #page-payroll{display:block!important}
-  body.printing-payslip #page-payroll .site-header,body.printing-payslip #payrollEditorCard,body.printing-payslip #savedPayslipsCard,body.printing-payslip .payslip-actions{display:none!important}
+  body.printing-payslip #page-payroll .site-header,body.printing-payslip #payrollCyclesCard,body.printing-payslip #payrollEditorCard,body.printing-payslip #savedPayslipsCard,body.printing-payslip .payslip-actions{display:none!important}
   body.printing-payslip #payslipPreviewCard{box-shadow:none!important;border:0!important;padding:0!important;background:#fff!important}
   body.printing-payslip .payslip-scroll{overflow:visible!important}
   body.printing-payslip .payslip-paper{box-shadow:none!important;border:0!important;width:100%!important;max-width:7.6in!important;margin:0 auto!important}
 }
+.payroll-cycles-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:680px){.payroll-cycles-grid{grid-template-columns:1fr}}
+.payroll-cycle-box{border:1px solid rgba(56,189,248,.28);border-radius:12px;padding:11px 12px;background:rgba(10,24,52,.72);display:flex;flex-direction:column;gap:6px}
+.payroll-cycle-box.is-active{border-color:#22c55e;box-shadow:0 0 0 1px rgba(34,197,94,.45),0 6px 18px rgba(34,197,94,.16)}
+body.light .payroll-cycle-box{background:#f8fbff;border-color:rgba(30,108,242,.24)}
+body.light .payroll-cycle-box.is-active{border-color:#16a34a;background:#f0fdf4}
 @media(display-mode:standalone){
   header{padding-top:calc(12px + env(safe-area-inset-top))}
   body{padding-top:0}
@@ -883,10 +936,10 @@ body.light .dtr-all-total-row td{background:rgba(34,197,94,.14)!important;color:
   transition:opacity .5s ease;
 }
 body[data-atmos="off"] #appAmbientBg{opacity:0;visibility:hidden}
-.ambient-sky,.ambient-celestial,.ambient-stars,.ambient-aurora,.ambient-clouds,.ambient-rain,.ambient-lightning{
+.ambient-sky,.ambient-celestial,.ambient-stars,.ambient-aurora,.ambient-clouds,.ambient-rain,.ambient-season,.ambient-lightning{
   position:absolute;inset:0;pointer-events:none;transition:opacity 1s ease,background 1.2s ease;
 }
-.ambient-celestial,.ambient-stars,.ambient-aurora,.ambient-clouds,.ambient-rain,.ambient-lightning{opacity:0}
+.ambient-celestial,.ambient-stars,.ambient-aurora,.ambient-clouds,.ambient-rain,.ambient-season,.ambient-lightning{opacity:0}
 
 /* Sky Palettes — Dark Theme */
 body[data-atmos-time="daytime"] #appAmbientBg .ambient-sky{
@@ -1069,6 +1122,99 @@ body[data-atmos-weather="storm"] .ambient-rain::before{
   animation-duration:.48s;
 }
 
+/* Realistic GPU-Composited Seasonal Animation Layer */
+body[data-atmos-season] .ambient-season{opacity:1}
+.ambient-season::before,.ambient-season::after{
+  content:"";position:absolute;inset:-140px -20% 0 -20%;pointer-events:none;
+  will-change:transform,opacity;
+}
+/* Christmas Snowfall + Festive Glow */
+body[data-atmos-season="christmas"] .ambient-season{
+  background:radial-gradient(ellipse 65% 28% at 18% 8%,rgba(34,197,94,.16),transparent 72%),
+             radial-gradient(ellipse 60% 24% at 84% 12%,rgba(239,68,68,.14),transparent 72%);
+}
+body[data-atmos-season="christmas"] .ambient-season::before{
+  background-image:
+    radial-gradient(2.5px 2.5px at 24px 32px,rgba(255,255,255,.88) 70%,transparent),
+    radial-gradient(2px 2px at 88px 94px,rgba(219,234,254,.78) 70%,transparent),
+    radial-gradient(3px 3px at 140px 44px,rgba(255,255,255,.92) 65%,transparent);
+  background-size:170px 140px;
+  animation:seasonSnowFall 9s linear infinite;
+}
+body[data-atmos-season="christmas"] .ambient-season::after{
+  background-image:
+    radial-gradient(1.8px 1.8px at 56px 28px,rgba(255,255,255,.72) 70%,transparent),
+    radial-gradient(2.2px 2.2px at 128px 110px,rgba(224,242,254,.68) 70%,transparent);
+  background-size:210px 160px;
+  animation:seasonSnowFallSlow 14s linear infinite;
+}
+/* New Year Celebratory Fireworks Shimmer */
+body[data-atmos-season="newyear"] .ambient-season::before{
+  background:
+    radial-gradient(circle 48px at 22% 24%,rgba(250,204,21,.45) 0 8%,transparent 65%),
+    radial-gradient(circle 54px at 74% 18%,rgba(56,189,248,.42) 0 8%,transparent 65%),
+    radial-gradient(circle 46px at 48% 34%,rgba(244,63,94,.38) 0 8%,transparent 65%);
+  animation:seasonFireworkBurst 4.2s ease-in-out infinite;
+}
+body[data-atmos-season="newyear"] .ambient-season::after{
+  background-image:
+    radial-gradient(2px 2px at 32px 46px,rgba(253,224,71,.9) 70%,transparent),
+    radial-gradient(2px 2px at 112px 24px,rgba(125,211,252,.85) 70%,transparent),
+    radial-gradient(2px 2px at 168px 88px,rgba(251,113,133,.82) 70%,transparent);
+  background-size:200px 140px;
+  animation:seasonEmberRise 10s linear infinite;
+}
+/* Valentine Drifting Rose / Sakura Petals */
+body[data-atmos-season="valentine"] .ambient-season{
+  background:radial-gradient(ellipse 68% 32% at 75% 18%,rgba(244,63,94,.18),transparent 72%);
+}
+body[data-atmos-season="valentine"] .ambient-season::before{
+  background-image:
+    radial-gradient(4px 2.5px at 34px 36px,rgba(251,113,133,.72) 65%,transparent),
+    radial-gradient(3.5px 2px at 116px 88px,rgba(244,114,182,.65) 65%,transparent),
+    radial-gradient(4.5px 2.5px at 164px 28px,rgba(253,164,175,.68) 65%,transparent);
+  background-size:190px 145px;
+  animation:seasonPetalDrift 11s linear infinite;
+}
+/* Holy Week / All Saints Candlelight Embers */
+body[data-atmos-season="holyweek"] .ambient-season,
+body[data-atmos-season="allsaints"] .ambient-season{
+  background:radial-gradient(ellipse 60% 34% at 50% 92%,rgba(251,191,36,.16),transparent 75%);
+}
+body[data-atmos-season="holyweek"] .ambient-season::before,
+body[data-atmos-season="allsaints"] .ambient-season::before{
+  background-image:
+    radial-gradient(2.2px 2.2px at 42px 84px,rgba(253,224,71,.75) 60%,transparent),
+    radial-gradient(1.8px 1.8px at 124px 48px,rgba(251,146,60,.68) 60%,transparent);
+  background-size:165px 150px;
+  animation:seasonEmberRise 12s linear infinite;
+}
+/* Philippine Summer Golden Sunbeams */
+body[data-atmos-season="summer"] .ambient-season{
+  background:radial-gradient(circle at 80% 10%,rgba(253,224,71,.22),transparent 58%),
+             radial-gradient(ellipse 80% 30% at 30% 14%,rgba(56,189,248,.16),transparent 70%);
+}
+body[data-atmos-season="summer"] .ambient-season::before{
+  background:conic-gradient(from 195deg at 80% 8%,rgba(254,240,138,.12) 0deg,transparent 22deg,rgba(253,224,71,.1) 42deg,transparent 72deg);
+  animation:ambientDrift 20s ease-in-out infinite alternate;
+}
+/* Habagat Monsoon Rain Mist */
+body[data-atmos-season="rainy"] .ambient-season::before{
+  background-image:repeating-linear-gradient(106deg,transparent 0 28px,rgba(147,197,253,.14) 28px 29.5px,transparent 29.5px 58px);
+  background-size:64px 64px;
+  animation:rainFall .82s linear infinite;
+}
+/* Amihan Cool Northeast Breeze Ribbons */
+body[data-atmos-season="amihan"] .ambient-season{
+  background:radial-gradient(ellipse 85% 32% at 62% 24%,rgba(125,211,252,.14),transparent 72%);
+}
+body[data-atmos-season="amihan"] .ambient-season::before{
+  background:
+    radial-gradient(ellipse 40% 12% at 24% 26%,rgba(186,230,253,.14),transparent 72%),
+    radial-gradient(ellipse 36% 10% at 72% 48%,rgba(224,242,254,.12),transparent 74%);
+  animation:cloudDrift 28s linear infinite;
+}
+
 /* Storm Lightning Shimmer */
 body[data-atmos-weather="storm"] .ambient-lightning{
   opacity:1;
@@ -1077,7 +1223,10 @@ body[data-atmos-weather="storm"] .ambient-lightning{
 }
 body[data-atmos="off"] #appAmbientBg *::before,
 body[data-atmos="off"] #appAmbientBg *::after,
-body[data-atmos="off"] #appAmbientBg *{animation-play-state:paused!important}
+body[data-atmos="off"] #appAmbientBg *,
+body.atmos-paused #appAmbientBg *::before,
+body.atmos-paused #appAmbientBg *::after,
+body.atmos-paused #appAmbientBg *{animation-play-state:paused!important}
 
 /* Ultra-fast translucent surfaces (no per-card backdrop-filter blur lag during scrolling) */
 body:not([data-atmos="off"]):not(.light) .card{
@@ -1110,9 +1259,14 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
 @keyframes ambientPulse{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(1.07);opacity:1}}
 @keyframes ambientDrift{0%{transform:translate3d(-2%,0,0) scale(1)}100%{transform:translate3d(2%,2%,0) scale(1.05)}}
 @keyframes starTwinkle{0%{opacity:.45}100%{opacity:1}}
-@keyframes cloudDrift{0%{transform:translateX(0)}100%{transform:translateX(18%)}}
+@keyframes cloudDrift{0%{transform:translate3d(0,0,0)}100%{transform:translate3d(18%,0,0)}}
 @keyframes rainFall{0%{transform:translate3d(0,-64px,0)}100%{transform:translate3d(-14px,0,0)}}
 @keyframes lightningFlash{0%,86%,90%,94%,100%{opacity:0}88%{opacity:.42}92%{opacity:.22}}
+@keyframes seasonSnowFall{0%{transform:translate3d(-16px,-140px,0)}100%{transform:translate3d(24px,0,0)}}
+@keyframes seasonSnowFallSlow{0%{transform:translate3d(16px,-160px,0)}100%{transform:translate3d(-22px,0,0)}}
+@keyframes seasonPetalDrift{0%{transform:translate3d(-28px,-145px,0)}100%{transform:translate3d(38px,0,0)}}
+@keyframes seasonEmberRise{0%{transform:translate3d(0,0,0);opacity:.35}50%{opacity:.95}100%{transform:translate3d(12px,-140px,0);opacity:.2}}
+@keyframes seasonFireworkBurst{0%,100%{transform:scale(.92);opacity:.25}45%{transform:scale(1.08);opacity:.95}75%{transform:scale(1.12);opacity:.4}}
 @media(prefers-reduced-motion:reduce){
   #appAmbientBg *::before,#appAmbientBg *::after,#appAmbientBg *{animation:none!important}
 }
@@ -1127,6 +1281,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
   <div class="ambient-celestial"><div class="ambient-orb"></div><div class="ambient-rays"></div></div>
   <div class="ambient-clouds"></div>
   <div class="ambient-rain"></div>
+  <div class="ambient-season"></div>
   <div class="ambient-lightning"></div>
 </div>
 <div id="appWatermark" class="hidden" aria-hidden="true"></div>
@@ -1236,7 +1391,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <select id="settingTheme"><option value="dark">Dark</option><option value="light">Light</option></select>
       <label for="settingAtmosphere">Background atmosphere</label>
       <select id="settingAtmosphere">
-        <option value="auto">Auto (Live GPS Weather &amp; Time)</option>
+        <option value="auto">Auto (Live GPS Weather, Time &amp; Season)</option>
         <option value="daytime">Daytime Morning</option>
         <option value="noontime">Noontime Sunny</option>
         <option value="sunset">Golden Sunset</option>
@@ -1244,6 +1399,13 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
         <option value="midnight">Midnight Aurora</option>
         <option value="rain">Rainy Session</option>
         <option value="storm">Thunderstorm</option>
+        <option value="christmas">🎄 Christmas Snowfall</option>
+        <option value="newyear">🎆 New Year Fireworks</option>
+        <option value="valentine">🌸 Valentine Petals</option>
+        <option value="holyweek">🕯️ Holy Week Candlelight</option>
+        <option value="summer">☀️ PH Summer Sunbeams</option>
+        <option value="rainy">🌧️ Habagat Monsoon Rain</option>
+        <option value="amihan">❄️ Amihan Cool Breeze</option>
         <option value="off">Off (Solid Background)</option>
       </select>
       <label for="settingDecor">Decoration</label>
@@ -1419,6 +1581,14 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
           <div class="app-squircle ic-eesi">🛗</div>
           <span class="app-icon-label">Units</span>
         </div>
+        <div class="app-icon-tile clickable" onclick="go('travel')" role="button" tabindex="0" aria-label="Travel Flights and Ship Booking">
+          <div class="app-squircle ic-sky">✈️</div>
+          <span class="app-icon-label">Flights &amp; Ship</span>
+        </div>
+        <div class="app-icon-tile clickable" onclick="go('announcements')" role="button" tabindex="0" aria-label="Announcements">
+          <div class="app-squircle ic-amber">📢</div>
+          <span class="app-icon-label">Announce</span>
+        </div>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;">
         <h2 style="margin:0;">📸 Time In / Out Share Feed</h2>
@@ -1453,6 +1623,14 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
           <div class="app-squircle ic-emerald">💵</div>
           <span class="app-icon-label">Payroll</span>
         </div>
+        <div class="app-icon-tile clickable" onclick="go('travel')" role="button" tabindex="0">
+          <div class="app-squircle ic-sky">✈️</div>
+          <span class="app-icon-label">Travel</span>
+        </div>
+        <div class="app-icon-tile clickable" onclick="go('travel');switchTravelTab('ship')" role="button" tabindex="0">
+          <div class="app-squircle ic-teal">🚢</div>
+          <span class="app-icon-label">Ship Book</span>
+        </div>
         <div class="app-icon-tile clickable" onclick="go('dtr');dtrTab('time_log')" role="button" tabindex="0">
           <div class="app-squircle ic-teal">📸</div>
           <span class="app-icon-label">Time Log</span>
@@ -1469,13 +1647,17 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
           <div class="app-squircle ic-indigo">📌</div>
           <span class="app-icon-label">Notes</span>
         </div>
-        <div class="app-icon-tile clickable" onclick="go('reports');setTimeout(function(){var b=document.getElementById('reportSearchTab');if(b)b.click();},80)" role="button" tabindex="0">
+        <div class="app-icon-tile clickable" onclick="openReportSearchView()" role="button" tabindex="0">
           <div class="app-squircle ic-slate">🔍</div>
           <span class="app-icon-label">Search</span>
         </div>
         <div class="app-icon-tile clickable" onclick="go('leave')" role="button" tabindex="0">
           <div class="app-squircle ic-orange">🌴</div>
           <span class="app-icon-label">Leave</span>
+        </div>
+        <div class="app-icon-tile clickable" onclick="go('announcements')" role="button" tabindex="0">
+          <div class="app-squircle ic-amber">📢</div>
+          <span class="app-icon-label">Announce</span>
         </div>
         <div class="app-icon-tile clickable" onclick="openTroubleUnitsFilter()" role="button" tabindex="0">
           <div class="app-squircle ic-red">🚨</div>
@@ -1485,23 +1667,23 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     </div></section>
 
     <section class="page manager-only hidden" id="page-members"><div class="ct">
-      <h1 class="title">👥 Members</h1>
+      <div class="site-header"><h1 class="title">👥 Members</h1><button class="gray small-btn" type="button" onclick="go('home')">← Home</button></div>
       <div id="members"></div>
     </div></section>
 
     <section class="page hidden" id="page-online"><div class="ct">
-      <h1 class="title">🟢 Online / Offline</h1>
+      <div class="site-header"><h1 class="title">🟢 Online / Offline</h1><button class="gray small-btn" type="button" onclick="go('home')">← Home</button></div>
       <h2>Online</h2><div id="online"></div>
       <h2>Offline</h2><div id="offline"></div>
     </div></section>
 
     <section class="page hidden" id="page-pending"><div class="ct">
-      <h1 class="title">⏳ Pending registrations</h1>
+      <div class="site-header"><h1 class="title">⏳ Pending registrations</h1><button class="gray small-btn" type="button" onclick="go('home')">← Home</button></div>
       <div id="pending"></div>
     </div></section>
 
     <section class="page hidden" id="page-announcements"><div class="ct">
-      <h1 class="title">📢 Announcements</h1>
+      <div class="site-header"><h1 class="title">📢 Announcements</h1><button class="gray small-btn" type="button" onclick="go('home')">← Home</button></div>
       <div class="card manager-only hidden">
         <div class="field"><label for="annTitle">Title</label><input id="annTitle" maxlength="120"></div>
         <div class="field"><label for="annBody">Message</label><textarea id="annBody"></textarea></div>
@@ -1573,7 +1755,6 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
         </div>
 
         <div id="pmsReportContent" class="hidden">
-          <div class="ct">
             <div id="pmsRecordsView" class="hidden">
               <div class="site-header">
                 <h1 class="title">📋 PMS Records</h1>
@@ -1613,7 +1794,6 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
                 <div id="pmsSitePickerOptions"></div>
               </div>
             </div>
-          </div>
         </div>
 
         <div id="searchView" class="hidden">
@@ -1743,7 +1923,10 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       </div>
       <div class="site-header" style="margin:6px 0 10px;">
         <h2 style="margin:0;">All sites <span id="siteFilterCount" class="muted" style="font-size:13px;font-weight:600;"></span></h2>
-        <button id="refreshSiteDistancesBtn" class="gray small-btn" type="button">🚗 Refresh Distances</button>
+        <div class="inline-actions" style="margin-top:0;">
+          <button id="openAllSitesClusterMapBtn" class="btn small-btn" type="button" onclick="openAllSitesClusteredMap()">🗺️ Clustered Map</button>
+          <button id="refreshSiteDistancesBtn" class="gray small-btn" type="button">🚗 Refresh Distances</button>
+        </div>
       </div>
       <input id="siteThumbFile" type="file" class="sr-file-input" accept="image/*">
       <div id="siteList"></div>
@@ -1762,7 +1945,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
         <button id="dtrTimeLogTab" class="chip" type="button" onclick="dtrTab('time_log')">📸 Time In / Out</button>
         <button id="dtrTimePicsTab" class="chip hidden" type="button" onclick="dtrTab('time_pics')">🖼️ Time Photos</button>
         <button id="dtrPrevTab" class="chip" type="button" onclick="dtrTab('preview')">📄 Preview Half-Sheet</button>
-        <button id="dtrPayrollBtn" class="chip" type="button" onclick="openPayrollPage()">💵 Payroll / Payslip</button>
+        <button id="dtrPayrollBtn" class="chip" type="button" onclick="openPayrollPage()">💵 Payroll</button>
       </div>
       <div id="dtrFill">
         <div class="card">
@@ -1773,18 +1956,18 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
           </div>
           <div class="field"><label for="dtrJob">Work description</label><input id="dtrJob"></div>
           <div class="row">
-            <div class="field"><label for="dtrIn">Time in</label><input id="dtrIn" type="time"></div>
-            <div class="field"><label for="dtrOut">Time out</label><input id="dtrOut" type="time"></div>
+            <div class="field"><label for="dtrIn">Time in (12-Hour)</label><input id="dtrIn" type="hidden"></div>
+            <div class="field"><label for="dtrOut">Time out (12-Hour)</label><input id="dtrOut" type="hidden"></div>
           </div>
           <div id="dtrFormDurationHint" class="muted" style="font-size:12px;margin:-4px 0 8px;"></div>
           <div class="field" style="margin-bottom:6px;">
             <label class="check-row" style="margin:0;">
-              <input type="checkbox" id="dtrNightshiftOrRepair"> 🌙 Requested Nightshift / Operations to Fix, Install or Repair (Count O.T. past 7:00 PM / Sunday exceeding hours)
+              <input type="checkbox" id="dtrNightshiftOrRepair"> 🌙 Requested Nightshift / Operations to Fix, Install or Repair (Unlocks O.T. past 7:00 PM)
             </label>
           </div>
           <div class="field">
-            <label style="display:flex;align-items:center;gap:8px;cursor:default;">
-              <input type="checkbox" id="dtrOvertimeApproved" checked disabled style="width:auto;"> Overtime Approved (Mon–Sat Reg: 8AM–5PM · Max 7PM | Sun Reg: 10AM–7PM)
+            <label class="check-row" style="margin:0;">
+              <input type="checkbox" id="dtrOvertimeApproved" style="width:auto;"> ⏱️ Requested O.T. (9h/day is standard for any Time In/Out · beyond 9h counts as O.T. only when requested)
             </label>
           </div>
           <div class="inline-actions">
@@ -1830,8 +2013,11 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
             <div class="field"><label for="timeLogSite">Work site (auto from schedule or select)</label><select id="timeLogSite"><option value="">Auto-detect or select site</option></select></div>
             <div class="field"><label for="timeLogUnit">Unit (optional)</label><select id="timeLogUnit"><option value="">Unit (optional)</option></select></div>
           </div>
+          <label class="check-row" style="margin:0 0 6px;">
+            <input type="checkbox" id="timeLogOtRequested"> ⏱️ Requested O.T. (9h/day standard · beyond 9h counts as O.T. when requested)
+          </label>
           <label class="check-row" style="margin:0 0 8px;">
-            <input type="checkbox" id="timeLogNightshiftOrRepair"> 🌙 Requested Nightshift / Operations to Fix, Install or Repair (Count O.T. past 7:00 PM / Sunday exceeding hours)
+            <input type="checkbox" id="timeLogNightshiftOrRepair"> 🌙 Requested Nightshift / Operations to Fix, Install or Repair (Unlocks O.T. past 7:00 PM)
           </label>
           <div id="timeLogMessages" class="time-chat-log"></div>
           <div class="inline-actions" style="margin-top:8px;">
@@ -1893,9 +2079,20 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <div class="site-header" style="margin-bottom:10px;">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <button class="gray small-btn" type="button" onclick="go('dtr')">← Back to DTR</button>
-          <h1 class="title" style="margin:0;">💵 Payroll / Payslip</h1>
+          <h1 class="title" style="margin:0;">💵 Payroll</h1>
         </div>
         <button class="btn small-btn" type="button" onclick="syncPayrollFromDtr(true)">🔄 Sync Hours &amp; OT from DTR</button>
+      </div>
+
+      <div id="payrollCyclesCard" class="card" style="margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div>
+            <h2 style="margin:0;font-size:16px;">📅 Auto-Calculated Pay Cycles (15th &amp; 30th)</h2>
+            <div class="muted" style="font-size:12px;">15th Payout = DTR <b>26–10</b> · 30th Payout = DTR <b>11–25</b> · Strict 9h/day, lacking deducted from OT, 7:00 PM O.T. cap</div>
+          </div>
+          <span id="payrollCyclesEmpBadge" class="badge"></span>
+        </div>
+        <div id="payrollCyclesGrid" class="payroll-cycles-grid"></div>
       </div>
 
       <div id="payrollEditorCard" class="card">
@@ -1992,6 +2189,104 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       </div>
     </div></section>
 
+    <section class="page hidden" id="page-travel"><div class="ct">
+      <div class="site-header" style="margin-bottom:10px;">
+        <h1 class="title" style="margin:0;">✈️ Flights &amp; Ship Booking</h1>
+        <button class="gray small-btn" type="button" onclick="go('home')">← Home</button>
+      </div>
+      <div class="tabs" style="margin-bottom:12px;">
+        <button id="travelFlightTab" class="tab active" type="button" onclick="switchTravelTab('flight')">✈️ Cheapest Flights</button>
+        <button id="travelShipTab" class="tab" type="button" onclick="switchTravelTab('ship')">🚢 Ship / Ferry Booking</button>
+        <button id="travelBookingsTab" class="tab" type="button" onclick="switchTravelTab('bookings')">📋 Team Bookings <span id="travelBookingsCountBadge" class="badge" style="margin-left:4px;">0</span></button>
+      </div>
+
+      <div id="travelFlightPanel">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h2 style="margin:0;">Find Cheapest Domestic Flights</h2>
+              <div class="muted" style="font-size:12px;">Compares AirAsia, Cebu Pacific &amp; Philippine Airlines sorted cheapest-first (12-hour schedules)</div>
+            </div>
+            <button class="gray small-btn" type="button" onclick="swapTravelOriginDest('flight')">⇄ Swap</button>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelFlightOrigin">From Airport</label><select id="travelFlightOrigin"></select></div>
+            <div class="field"><label for="travelFlightDest">To Airport</label><select id="travelFlightDest"></select></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelFlightDate">Departure Date</label><input id="travelFlightDate" type="date"></div>
+            <div class="field"><label for="travelFlightPax">Passengers</label><input id="travelFlightPax" type="number" min="1" max="12" value="1"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelFlightSort">Sort By</label><select id="travelFlightSort"><option value="cheapest">Cheapest Fare First</option><option value="earliest">Earliest 12h Departure</option><option value="fastest">Shortest Flight Time</option></select></div>
+            <div class="field"><label for="travelBookingRef">Optional PNR / Booking Ref (to log)</label><input id="travelBookingRef" placeholder="e.g. ABC123"></div>
+          </div>
+          <button class="btn" type="button" onclick="searchTravelOptions('flight')">🔍 Search Cheapest Flights</button>
+        </div>
+        <div id="travelFlightResults"></div>
+      </div>
+
+      <div id="travelShipPanel" class="hidden">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h2 style="margin:0;">Ship &amp; Fastcraft Ferry Booking</h2>
+              <div class="muted" style="font-size:12px;">2GO Travel, OceanJet, SuperCat, Lite Ferries, Cokaliong &amp; Trans-Asia (12-hour sail times)</div>
+            </div>
+            <button class="gray small-btn" type="button" onclick="swapTravelOriginDest('ship')">⇄ Swap</button>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelShipOrigin">Departure Pier / Port</label><select id="travelShipOrigin"></select></div>
+            <div class="field"><label for="travelShipDest">Arrival Pier / Port</label><select id="travelShipDest"></select></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelShipDate">Sailing Date</label><input id="travelShipDate" type="date"></div>
+            <div class="field"><label for="travelShipPax">Passengers</label><input id="travelShipPax" type="number" min="1" max="12" value="1"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelShipCabin">Accommodation Class</label><select id="travelShipCabin"><option value="Economy">Economy / Open Air</option><option value="Super Value">Super Value (Aircon)</option><option value="Tourist" selected>Tourist Class</option><option value="Cabin">Private Cabin</option></select></div>
+            <div class="field"><label for="travelShipSort">Sort By</label><select id="travelShipSort"><option value="cheapest">Lowest Fare First</option><option value="earliest">Earliest 12h Sailing</option><option value="fastest">Fastest Crossing</option></select></div>
+          </div>
+          <button class="btn" type="button" onclick="searchTravelOptions('ship')">🚢 Find Ship &amp; Ferry Schedules</button>
+        </div>
+        <div id="travelShipResults"></div>
+      </div>
+
+      <div id="travelBookingsPanel" class="hidden">
+        <div class="card">
+          <div class="site-header" style="margin-bottom:8px;">
+            <h2 style="margin:0;">Log Ticket / Itinerary</h2>
+            <button class="gray small-btn" type="button" onclick="exportTravelBookingsXlsx()">📊 Export CSV</button>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelManMode">Mode</label><select id="travelManMode"><option value="flight">✈️ Flight</option><option value="ship">🚢 Ship / Ferry</option></select></div>
+            <div class="field"><label for="travelManProvider">Airline / Shipping Line</label><input id="travelManProvider" placeholder="e.g. Cebu Pacific / 2GO Travel"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelManOrigin">Origin</label><input id="travelManOrigin" placeholder="e.g. Cebu (CEB) / Pier 1"></div>
+            <div class="field"><label for="travelManDest">Destination</label><input id="travelManDest" placeholder="e.g. Manila (MNL) / Bohol"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelManDate">Travel Date</label><input id="travelManDate" type="date"></div>
+            <div class="field"><label for="travelManDepart">Departure Time (12-Hour)</label><input id="travelManDepart" placeholder="e.g. 6:30 AM"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelManFare">Fare Amount (PHP)</label><input id="travelManFare" type="number" min="0" step="10" placeholder="e.g. 2450"></div>
+            <div class="field"><label for="travelManPax">Passengers</label><input id="travelManPax" type="number" min="1" max="20" value="1"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="travelManRef">Ticket / Booking Reference</label><input id="travelManRef" placeholder="e.g. PNR / Ticket #"></div>
+            <div class="field"><label for="travelManNotes">Notes / Site Assignment</label><input id="travelManNotes" placeholder="e.g. Site mobilization"></div>
+          </div>
+          <button class="btn" type="button" onclick="saveManualTravelBooking()">💾 Save Team Booking</button>
+        </div>
+        <div class="card">
+          <h2 style="margin-top:0;">Team Travel Bookings</h2>
+          <div id="travelBookingsList"><p class="muted" style="margin:0;">No saved bookings yet.</p></div>
+        </div>
+      </div>
+    </div></section>
+
     <section class="page hidden" id="page-notes"><div class="ct">
       <h1 class="title">📌 Notes &amp; recommendations</h1>
       <div class="tabs">
@@ -2028,7 +2323,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     </div></section>
 
     <section class="page hidden" id="page-admin"><div class="ct">
-      <h1 class="title">⚙️ Admin</h1>
+      <div class="site-header"><h1 class="title">⚙️ Admin</h1><button class="gray small-btn" type="button" onclick="go('home')">← Home</button></div>
       <div class="card">
         <p class="muted" style="margin-top:0">Approve new accounts from the <b>Pending</b> page. Manage roles, remove access, or delete accounts below — changes apply immediately on the member's device.</p>
         <button class="btn" type="button" onclick="go('pending')">Open pending registrations</button>
@@ -2221,7 +2516,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
 
     <section class="page hidden" id="page-live-map">
       <div class="ct">
-        <h1 class="title">🗺️ Live employee locations</h1>
+        <div class="site-header"><h1 class="title">🗺️ Live employee locations</h1><button class="gray small-btn" type="button" onclick="go('home')">← Home</button></div>
         <p class="muted">Administrators &amp; Selective Representatives. Refreshes every 5 seconds. Green dot = updated in the last 5 minutes, grey = stale. Monitors Technicians, Selective Representatives &amp; Employees.</p>
         <div class="tabs" style="margin-bottom:8px;">
           <button type="button" class="tab active" data-livemap-filter="all" onclick="setLiveMapFilter('all')">All Staff</button>
@@ -2231,6 +2526,11 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
           <button type="button" class="tab" data-livemap-filter="employee" onclick="setLiveMapFilter('employee')">Employees</button>
         </div>
         <div class="live-tools">
+          <div class="seg" role="group" aria-label="Live Map View Mode">
+            <button type="button" class="active" data-livemap-view="both" onclick="setLiveMapView('both')">📊 Map &amp; 24h Chart</button>
+            <button type="button" data-livemap-view="map" onclick="setLiveMapView('map')">🗺️ Map</button>
+            <button type="button" data-livemap-view="chart" onclick="setLiveMapView('chart')">📈 24h Chart</button>
+          </div>
           <div class="seg">
             <button type="button" class="active" data-basemap="map" onclick="setBasemap('map')">Map</button>
             <button type="button" data-basemap="satellite" onclick="setBasemap('satellite')">Satellite</button>
@@ -2240,6 +2540,17 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
           <button type="button" class="gray small-btn" onclick="loadLiveMap({ fit: false })">Refresh now</button>
         </div>
         <p id="liveMapMyGpsStatus" class="muted" style="font-size:12px;margin:4px 0 8px;"></p>
+        <div id="liveRegionChartCard" class="card" style="padding:12px;margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <div>
+              <h2 style="margin:0;font-size:15px;">📊 Active Team Members per Region (Last 24 Hours)</h2>
+              <div class="muted" style="font-size:11px;">Tap any region bar below to inspect active staff &amp; jump to GPS</div>
+            </div>
+            <span id="live24hTotalBadge" class="badge">0 Active (24h)</span>
+          </div>
+          <div id="liveRegionBarChart"></div>
+          <div id="liveRegionChartMembers" class="hidden" style="margin-top:10px;padding:8px 10px;border-radius:10px;background:rgba(30,108,242,.08);border:1px solid rgba(56,189,248,.22);"></div>
+        </div>
         <div id="liveOnlineMembersCard" class="card" style="padding:12px;margin-bottom:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
             <h2 style="margin:0;font-size:15px;">🟢 Online Members (<span id="liveOnlineCount">0</span>)</h2>
@@ -2247,7 +2558,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
           </div>
           <div id="liveOnlineMembersList" style="max-height:210px;overflow-y:auto;"></div>
         </div>
-        <div class="card" style="padding:8px"><div id="liveMap"></div></div>
+        <div id="liveMapCardWrap" class="card" style="padding:8px"><div id="liveMap"></div></div>
         <p id="liveLocationStatus" class="muted"></p>
         <div id="liveLocationList"></div>
       </div>
@@ -2514,14 +2825,14 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     </div>
     <div class="field"><label for="editDtrJob">Work Description</label><textarea id="editDtrJob" rows="2"></textarea></div>
     <div class="row">
-      <div class="field"><label for="editDtrIn">Time Start</label><input id="editDtrIn" type="time"></div>
-      <div class="field"><label for="editDtrOut">Time End</label><input id="editDtrOut" type="time"></div>
+      <div class="field"><label for="editDtrIn">Time Start (12-Hour)</label><input id="editDtrIn" type="hidden"></div>
+      <div class="field"><label for="editDtrOut">Time End (12-Hour)</label><input id="editDtrOut" type="hidden"></div>
     </div>
     <div class="field" style="margin-bottom:6px;">
-      <label class="check-row" style="margin:0;"><input id="editDtrNightshiftOrRepair" type="checkbox"> 🌙 Requested Nightshift / Operations to Fix, Install or Repair (Count O.T. past 7:00 PM / Sunday exceeding hours)</label>
+      <label class="check-row" style="margin:0;"><input id="editDtrNightshiftOrRepair" type="checkbox"> 🌙 Requested Nightshift / Operations to Fix, Install or Repair (Unlocks O.T. past 7:00 PM)</label>
     </div>
     <div id="editDtrOvertimeWrap" class="field">
-      <label class="check-row" style="cursor:default;"><input id="editDtrOvertimeApproved" type="checkbox" checked disabled> Overtime Approved (Always Approved)</label>
+      <label class="check-row"><input id="editDtrOvertimeApproved" type="checkbox"> ⏱️ Requested / Approved O.T. (9h standard · beyond 9h counts as O.T. when checked)</label>
     </div>
     <div class="inline-actions" style="justify-content:flex-end;">
       <button class="gray" type="button" onclick="closeEditDtr()">Cancel</button>
@@ -2561,13 +2872,26 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
         <div id="timemarkGridOverlay" class="tm-grid-overlay"></div>
         <div id="timemarkFocusRing" class="tm-focus-ring"></div>
         <div id="timemarkShutterFlash" class="tm-shutter-flash"></div>
-        <div id="timemarkResReadout" class="tm-res-readout">4K UHD</div>
         <div id="timemarkMiniMapCard" class="tm-minimap-card hidden">
           <img id="timemarkMiniMapImg" alt="Live GPS location map">
-          <div class="tm-minimap-pin">📍</div>
+          <svg id="timemarkMiniMapCone" class="tm-minimap-cone" viewBox="0 0 100 100" aria-hidden="true">
+            <defs>
+              <linearGradient id="tmConeGrad" x1="50%" y1="50%" x2="50%" y2="0%">
+                <stop offset="0%" stop-color="#22c55e" stop-opacity="0.72"/>
+                <stop offset="100%" stop-color="#22c55e" stop-opacity="0.06"/>
+              </linearGradient>
+            </defs>
+            <path d="M50,50 L24,6 A52,52 0 0,1 76,6 Z" fill="url(#tmConeGrad)"/>
+          </svg>
+          <div class="tm-minimap-dot" aria-hidden="true"></div>
           <div class="tm-minimap-brand">Google</div>
         </div>
         <div id="timemarkStamp" class="tm-stamp" onclick="event.stopPropagation()"></div>
+        <div id="timemarkVerifiedEdge" class="tm-verified-edge" aria-hidden="true"></div>
+        <div id="timemarkWatermarkBr" class="tm-watermark-br" aria-hidden="true">
+          <div class="tm-wm-by">Photo by</div>
+          <div class="tm-wm-brand"><span class="tm-wm-time">Time</span><span class="tm-wm-mark">mark</span></div>
+        </div>
         <div class="tm-right-rail" onclick="event.stopPropagation()">
           <button id="timemarkZoomBtn" class="tm-rail-btn" type="button" onclick="cycleTimemarkZoom()">1.0x</button>
           <button id="timemarkGridBtn" class="tm-rail-btn" type="button" onclick="toggleTimemarkGrid()" aria-label="Toggle grid">⊞</button>
@@ -2791,7 +3115,11 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
   <div id="siteMapCard" class="card" style="width:min(760px,100%);max-height:92vh;overflow-y:auto;">
     <div class="site-header" style="margin-bottom:10px;">
       <h2 id="siteMapTitle" style="margin:0;">Sites Map</h2>
-      <button class="gray small-btn" type="button" onclick="closeSiteMapOverlay()">✕ Close</button>
+      <div class="inline-actions" style="margin-top:0;">
+        <button id="siteMapAllSitesBtn" class="gray small-btn" type="button" onclick="openAllSitesClusteredMap()">🌐 All Sites</button>
+        <button id="siteMapClusterToggleBtn" class="gray small-btn active" type="button" onclick="toggleSiteMapCluster()">🧩 Cluster: ON</button>
+        <button class="gray small-btn" type="button" onclick="closeSiteMapOverlay()">✕ Close</button>
+      </div>
     </div>
     <div id="siteMapSearchWrap" class="site-map-search-wrap">
       <div class="site-map-search-bar">
@@ -2888,8 +3216,8 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <div class="field"><label for="schPriority">Priority</label><select id="schPriority"><option>Normal</option><option>High</option><option>Urgent</option></select></div>
     </div>
     <div class="row">
-      <div class="field"><label for="schIn">Time in</label><input id="schIn" type="time"></div>
-      <div class="field"><label for="schOut">Time out</label><input id="schOut" type="time"></div>
+      <div class="field"><label for="schIn">Time in (12-Hour)</label><input id="schIn" type="hidden"></div>
+      <div class="field"><label for="schOut">Time out (12-Hour)</label><input id="schOut" type="hidden"></div>
     </div>
     <div class="field"><label>Assign Personnel (Multi-select categorized by Region / Team)</label><div id="assigneesPicker" class="person-picker"></div></div>
     <div class="field"><label for="schNotes">Notes</label><textarea id="schNotes"></textarea></div>

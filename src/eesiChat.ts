@@ -69,7 +69,7 @@ export function isMuted(threadId: string): boolean {
 function muteText(threadId: string): string {
   if (!isMuted(threadId)) return "On";
   const m = getPref(threadId).mute;
-  return m === "forever" ? "Muted until you change it" : "Muted until " + new Date(m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return m === "forever" ? "Muted until you change it" : "Muted until " + new Date(m).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
 }
 function isHidden(t: any): boolean {
   const h = getPref(t.id).hiddenAt;
@@ -174,7 +174,7 @@ export function renderChatList(): void {
     const title = threadTitle(t);
     const preview = state.previews[tid];
     const unread = state.unread[tid] || 0;
-    const lastTime = preview?.created_at ? new Date(preview.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+    const lastTime = preview?.created_at ? new Date(preview.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "";
     let previewText = "No messages yet";
     if (preview) {
       if (preview.deleted_at) {

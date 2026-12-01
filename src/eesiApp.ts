@@ -14,6 +14,7 @@ import {
   fmtDate,
   fmtDay,
   fmtTableDate,
+  fmtTime12h,
   hooks,
   parseDtrJobMeta,
   parseRecMeta,
@@ -97,9 +98,11 @@ import {
   loadThreads,
   loadTimeLogs,
   loadTimePhotoAccessSetting,
+  loadTravelBookings,
   loadUnits,
   loadUnread,
   markNoticeRead,
+  openAllSitesClusteredMap,
   refreshVisibleSiteDistances,
   reloadEverything,
   renderLiveOnlineMembersList,
@@ -107,13 +110,16 @@ import {
   restoreLastView,
   saveLastView,
   scheduleSiteMapLazyInit,
+  selectLiveRegionChartBar,
   setBasemap,
   setLiveMapFilter,
+  setLiveMapView,
   setSiteMapLayer,
   setSiteMapTravelMode,
   startEmployeeLocationSharing,
   startLive,
   teardownLive,
+  toggleSiteMapCluster,
 } from "./eesiData";
 import {
   exportCurrentChecklist,
@@ -179,6 +185,7 @@ import {
   addDtr,
   addSite,
   autoFillDtrFromSchedule,
+  bookTravelOption,
   cancelEditAnnouncement,
   cancelUnitForm,
   captureTimemarkPhoto,
@@ -214,6 +221,7 @@ import {
   deleteAllNotices,
   deletePayslipRecord,
   deleteTimeLog,
+  deleteTravelBooking,
   deleteUnit,
   downloadDtr,
   downloadLeaveSheet,
@@ -227,6 +235,7 @@ import {
   ensureAmcbUnitsSeeded,
   evaluateDailySiteGeofence,
   exportPayslipXlsxAction,
+  exportTravelBookingsXlsx,
   flipTimemarkCamera,
   focusTimemarkAt,
   go,
@@ -248,6 +257,8 @@ import {
   openPmsChecklist,
   openPmsQuickShortcut,
   openQuickTimeAction,
+  openReportSearchView,
+  openReportsView,
   openScheduleFormOverlay,
   openSiteOnMap,
   openSiteUnitsOverlay,
@@ -264,6 +275,7 @@ import {
   printLeaveSheet,
   printPayslip,
   promptTimemarkTitle,
+  quickExportPayrollCycle,
   quickUpdateUnitStatus,
   refreshLeaveBalances,
   removeAdminMember,
@@ -284,6 +296,7 @@ import {
   renderNotices,
   renderOnline,
   renderPayroll,
+  renderPayrollCycles,
   renderPending,
   renderPmsAttachmentPreview,
   renderPmsChecklist,
@@ -304,6 +317,7 @@ import {
   renderTimeLog,
   renderTimePicsGallery,
   renderTimemarkTemplatesGrid,
+  renderTravel,
   renderUnitSiteOptions,
   renderUnits,
   resetPayrollInputs,
@@ -311,6 +325,7 @@ import {
   runSearch,
   saveAdminEdit,
   saveEditedDtr,
+  saveManualTravelBooking,
   saveNote,
   savePayslipRecord,
   saveProfile,
@@ -319,6 +334,7 @@ import {
   saveTimemarkStyledNote,
   saveUnit,
   saveUnitManual,
+  searchTravelOptions,
   selectPayrollQuickCycle,
   selectTimemarkTemplate,
   selectUnitForActions,
@@ -345,13 +361,16 @@ import {
   showTimemarkVerifyInfo,
   submitChangePassword,
   submitLeaveRequest,
+  swapTravelOriginDest,
   switchNoteTab,
+  switchTravelTab,
   switchUnitsTab,
   syncPayrollFromDtr,
   syncPayrollMonthQuickPicker,
   toggleTimePhotoRepAccess,
   toggleTimemarkConfigField,
   toggleTimemarkFlash,
+  updateTravelBookingStatus,
   toggleTimemarkGrid,
   toggleTimemarkModeInsideCam,
   toggleTimemarkSideMenu,
@@ -488,18 +507,20 @@ export function exportData(
     fileName = `eesi-dtr-logs-${stamp}.xlsx`;
     headers = ["Date", "Employee", "Team / Area", "Location / Site", "Work Description / Unit", "Time In", "Time Out", "Total Hours", "Regular (9h)", "O.T. Hours", "OT Approved"];
     colWidths = [14, 24, 20, 26, 36, 12, 12, 13, 13, 12, 14];
-    const dayBuckets = new Map<string, { firstIn: string | null; lastOut: string | null; mins: number; nsRepair: boolean }>();
+    const dayBuckets = new Map<string, { firstIn: string | null; lastOut: string | null; mins: number; nsRepair: boolean; otRequested: boolean }>();
     list.forEach(d => {
       const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
       const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair };
       const cappedOut = capDtrTimeOut(d.time_in, d.time_out, ruleOpts);
       const mins = calculateDtrMinutes(d.time_in, cappedOut, null, ruleOpts);
+      const rowOtReq = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
       const key = `${String(d.work_date || "")}::${String(d.user_id || "")}`;
-      const b = dayBuckets.get(key) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false };
+      const b = dayBuckets.get(key) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false, otRequested: false };
       if (!b.firstIn && d.time_in) b.firstIn = d.time_in;
       if (cappedOut && cappedOut !== d.time_in) b.lastOut = cappedOut;
       b.mins += mins;
       if (meta.nightshiftRepair) b.nsRepair = true;
+      if (rowOtReq) b.otRequested = true;
       dayBuckets.set(key, b);
     });
     const dailyRegAllocated = new Map<string, number>();
@@ -512,11 +533,12 @@ export function exportData(
       const bd = calculateShiftBreakdown(b.firstIn, b.lastOut, b.mins, {
         workDate: wd,
         nightshiftRepair: b.nsRepair,
+        otRequested: b.otRequested,
       });
       dailyRegAllocated.set(key, 0);
       dailyOtRemaining.set(key, bd.finalOtMins);
       const isClosed = Boolean(b.lastOut) || wd < todayIsoStr;
-      const uncoveredLacking = (b.mins > 0 && isClosed) ? Math.max(0, bd.standardMins - bd.workedMins) : 0;
+      const uncoveredLacking = (b.mins > 0 && isClosed) ? bd.uncoveredLackingMins : 0;
       const st = empOtStats.get(uid) || { grossOt: 0, lacking: 0, totalHrs: 0, regHrs: 0 };
       st.grossOt += bd.finalOtMins;
       st.lacking += uncoveredLacking;
@@ -553,8 +575,8 @@ export function exportData(
         [p?.team, p?.area].filter(Boolean).join(" / ") || "—",
         d.location || "—",
         jobDisplay,
-        d.time_in || "—",
-        cappedOut || "—",
+        fmtTime12h(d.time_in) || d.time_in || "—",
+        fmtTime12h(cappedOut) || cappedOut || "—",
         Number(hrs.toFixed(2)),
         Number(regHrs.toFixed(2)),
         Number(otHrs.toFixed(2)),
@@ -633,7 +655,7 @@ export function exportData(
   const colCount = headers.length;
   const aoa: Array<Array<string | number>> = [
     [sheetTitle],
-    [`Exported: ${new Date().toLocaleString()} · Prepared by: ${state.profile?.full_name || state.email || "EESI Member"} · Total Rows: ${rows.length}`],
+    [`Exported: ${new Date().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true })} · Prepared by: ${state.profile?.full_name || state.email || "EESI Member"} · Total Rows: ${rows.length}`],
     [],
     headers,
     ...rows,
@@ -740,6 +762,7 @@ function registerHooks(): void {
     renderLiveOnlineMembers: renderLiveOnlineMembersList,
     closeSiteUnitsOverlay,
     renderPayroll,
+    renderTravel,
     evaluateDailySiteGeofence,
     isUserMentionedInSchedule: isCurrentUserMentionedInSchedule,
     getCachedGps: getCachedUserGpsCoords,
@@ -803,9 +826,11 @@ function exposeWindowGlobals(): void {
     openUnitReport,
     openUnitPms,
     openSiteOnMap,
+    openAllSitesClusteredMap,
     closeSiteMapOverlay,
     setSiteMapLayer,
     setSiteMapTravelMode,
+    toggleSiteMapCluster,
     centerSiteMapOnSelected,
     fitSiteMapRoute,
     initSitesMapOverview,
@@ -932,6 +957,8 @@ function exposeWindowGlobals(): void {
     deleteStory,
     setBasemap,
     setLiveMapFilter,
+    setLiveMapView,
+    selectLiveRegionChartBar,
     fitLiveMapAll,
     loadLiveMap,
     focusLiveEmployee,
@@ -958,6 +985,8 @@ function exposeWindowGlobals(): void {
     exportPmsRecords,
     exportRecommendations,
     openPayrollPage,
+    renderPayrollCycles,
+    quickExportPayrollCycle,
     syncPayrollFromDtr,
     syncPayrollMonthQuickPicker,
     selectPayrollQuickCycle,
@@ -970,6 +999,17 @@ function exposeWindowGlobals(): void {
     downloadPayslipPdf,
     exportPayslipXlsx: exportPayslipXlsxAction,
     openHolidayCalendarSheet,
+    openReportsView,
+    openReportSearchView,
+    renderTravel,
+    switchTravelTab,
+    swapTravelOriginDest,
+    searchTravelOptions,
+    bookTravelOption,
+    saveManualTravelBooking,
+    updateTravelBookingStatus,
+    deleteTravelBooking,
+    exportTravelBookingsXlsx,
   });
 }
 
@@ -1193,6 +1233,7 @@ async function bootInner(session: any): Promise<void> {
       loadApprovalNotifications(),
       loadThreads(),
       loadPayslips(),
+      loadTravelBookings(),
     ]);
     void ensureAmcbUnitsSeeded();
     if (run !== runtime.authRun) return;
@@ -1236,9 +1277,11 @@ function resetState(): void {
     sites: [], units: [], schedules: [], dtrs: [], dtrTimeLogs: [], notes: [], recs: [], announcements: [], pending: [],
     leaveRequests: [], pmsRecords: [], recentChatNotices: [], threads: [], unread: {}, previews: {},
     chatFilter: "all", activeThread: null, messages: [], setupIssue: "", appNotifications: [],
-    approvalNotifications: [], blockedUsers: [], stories: [], payslips: [], booted: false, reportType: "service",
+    approvalNotifications: [], blockedUsers: [], stories: [], payslips: [], travelBookings: [], booted: false, reportType: "service",
   });
   resetDataLoadFlags();
+  runtime.travelBookingsTableMissing = false;
+  runtime.travelMode = "flight";
   runtime.editingAnnouncementId = null;
   runtime.editingScheduleId = null;
   runtime.editingScheduleMeta = null;

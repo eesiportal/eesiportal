@@ -114,7 +114,7 @@ function buildXlsHtml(
 <table>
   <colgroup>${colgroup}</colgroup>
   <tr><td colspan="${cols.length}" style="font-size:14pt;font-weight:bold;background:#1e6cf2;color:#ffffff;padding:10px 8px;border:1px solid #0b1b38;text-align:left;">EESI ELEVATORS INC. — ${esc(title)}</td></tr>
-  <tr><td colspan="${cols.length}" style="font-size:9.5pt;background:#e8f0fe;color:#1e293b;padding:6px 8px;border:1px solid #cbd5e1;text-align:left;">${esc(subtitle)} · Exported ${esc(new Date().toLocaleString())}</td></tr>
+  <tr><td colspan="${cols.length}" style="font-size:9.5pt;background:#e8f0fe;color:#1e293b;padding:6px 8px;border:1px solid #cbd5e1;text-align:left;">${esc(subtitle)} · Exported ${esc(new Date().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true }))}</td></tr>
   <tr>${headers}</tr>
   ${body}
 </table>
@@ -177,7 +177,7 @@ function buildDocHtml(
   <div class="hdr">
     <p class="brand">EESI ELEVATORS INC.</p>
     <p class="sub">${esc(title)}</p>
-    <p class="meta">${esc(subtitle)} &nbsp;|&nbsp; Exported: ${esc(new Date().toLocaleString())} &nbsp;|&nbsp; Prepared by: ${esc(state.profile?.full_name || state.email || "Member")}</p>
+    <p class="meta">${esc(subtitle)} &nbsp;|&nbsp; Exported: ${esc(new Date().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true }))} &nbsp;|&nbsp; Prepared by: ${esc(state.profile?.full_name || state.email || "Member")}</p>
   </div>
   <table class="grid">
     <colgroup>${colgroup}</colgroup>
@@ -492,31 +492,35 @@ export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): 
       if (pageIdx > 0) doc.addPage();
       pageIdx++;
 
-      const dayMetaMap = new Map<string, { firstIn: string | null; lastOut: string | null; mins: number; nsRepair: boolean }>();
+      const dayMetaMap = new Map<string, { firstIn: string | null; lastOut: string | null; mins: number; nsRepair: boolean; otRequested: boolean }>();
       empRows.forEach(d => {
         const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
         const dayKey = `${String(d.work_date || "")}::${String(d.user_id || "")}`;
         const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair };
         const mins = calculateDtrMinutes(d.time_in, d.time_out, null, ruleOpts);
         const capped = capDtrTimeOut(d.time_in, d.time_out, ruleOpts);
-        const cur = dayMetaMap.get(dayKey) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false };
+        const rowOtReq = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
+        const cur = dayMetaMap.get(dayKey) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false, otRequested: false };
         if (!cur.firstIn && d.time_in) cur.firstIn = d.time_in;
         if (capped && capped !== d.time_in) cur.lastOut = capped;
         cur.mins += mins;
         if (meta.nightshiftRepair) cur.nsRepair = true;
+        if (rowOtReq) cur.otRequested = true;
         dayMetaMap.set(dayKey, cur);
       });
 
       const tableRows = empRows.map(d => {
         const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
         const isSunday = isSundayDate(d.work_date);
-        const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair };
+        const rowOtReq = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
+        const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair, otRequested: rowOtReq };
         const dayKey = `${String(d.work_date || "")}::${String(d.user_id || "")}`;
         const dayInfo = dayMetaMap.get(dayKey);
         const dayBd = dayInfo
           ? calculateShiftBreakdown(dayInfo.firstIn, dayInfo.lastOut, dayInfo.mins, {
               workDate: d.work_date,
               nightshiftRepair: dayInfo.nsRepair,
+              otRequested: dayInfo.otRequested,
             })
           : null;
         const hasDailyOt = Boolean(dayBd && dayBd.finalOtMins > 0);

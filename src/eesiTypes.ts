@@ -120,6 +120,7 @@ export interface AppState {
   blockedUsers: string[];
   stories: any[];
   payslips: any[];
+  travelBookings: any[];
 }
 
 export const state: AppState = {
@@ -157,6 +158,7 @@ export const state: AppState = {
   blockedUsers: [],
   stories: [],
   payslips: [],
+  travelBookings: [],
 };
 
 export const runtime = {
@@ -234,6 +236,8 @@ export const runtime = {
   storiesTableMissing: false,
   notificationDismissalsTableMissing: false,
   payslipsTableMissing: false,
+  travelBookingsTableMissing: false,
+  travelMode: "flight" as "flight" | "ship" | "bookings",
   editingPayslipId: null as string | null,
   activeDtrSigDataUrl: "" as string,
   amcbSeedAttempted: false,
@@ -243,6 +247,9 @@ export const runtime = {
   selectedSiteId: null as string | null,
   siteMapTravelMode: "DRIVING" as "DRIVING" | "WALKING" | "TWO_WHEELER",
   siteMapLayer: "roadmap" as "roadmap" | "satellite",
+  siteMapClusterEnabled: true,
+  liveMapView: "both" as "both" | "map" | "chart",
+  liveChartSelectedRegion: "" as string,
   sitesRegionFilter: "ALL" as string,
   sitesStatusFilter: "ALL" as string,
   sitesExtraColsMissing: false,
@@ -332,6 +339,7 @@ export const hooks: Record<string, (...args: any[]) => any> = {
   renderLiveOnlineMembers: () => {},
   closeSiteUnitsOverlay: () => {},
   renderPayroll: () => {},
+  renderTravel: () => {},
   evaluateDailySiteGeofence: () => {},
 };
 
@@ -342,7 +350,11 @@ export const val = (id: string): string =>
 
 export const setVal = (id: string, v: string): void => {
   const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null;
-  if (el) el.value = v;
+  if (!el) return;
+  el.value = v;
+  if (id === "dtrIn" || id === "dtrOut" || id === "editDtrIn" || id === "editDtrOut" || id === "schIn" || id === "schOut") {
+    el.dispatchEvent(new CustomEvent("eesi-sync-12h"));
+  }
 };
 
 export function esc(v: unknown): string {
@@ -627,22 +639,22 @@ export function openPhotoPreview(url: string, label = "Photo", deleteTimeLogId?:
 export function fmtDate(v: unknown): string {
   if (!v) return "";
   const d = new Date(String(v));
-  return isNaN(d.getTime()) ? String(v) : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return isNaN(d.getTime()) ? String(v) : d.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", hour12: true });
 }
 export function fmtDay(v: unknown): string {
   if (!v) return "";
   const d = new Date(String(v) + "T00:00:00");
-  return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString(undefined, { dateStyle: "medium" });
+  return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString("en-US", { dateStyle: "medium" });
 }
 export function fmtTableDate(v: unknown): string {
   if (!v) return "";
   const d = new Date(String(v) + "T00:00:00");
-  return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 export function fmtClock(v: unknown): string {
   if (!v) return "";
   const d = new Date(String(v));
-  return isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
 }
 export function fmtShort(v: unknown): string {
   if (!v) return "";
@@ -650,8 +662,8 @@ export function fmtShort(v: unknown): string {
   if (isNaN(d.getTime())) return "";
   const diff = (Date.now() - d.getTime()) / 86400000;
   return diff < 1
-    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString([], { month: "short", day: "numeric" });
+    ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
+    : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 export function todayIso(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
@@ -800,11 +812,13 @@ export function parseTimeToMinutes(raw: string): number | null {
 }
 
 export const REGULAR_WORKING_HOURS_PER_DAY = 9;
-export const DTR_MAX_TIME_OUT_MINUTES = 19 * 60; // 7:00 PM (19:00)
+export const DTR_MAX_TIME_OUT_MINUTES = 19 * 60; // 7:00 PM (19:00) cap for Time Out & O.T.
+export const DTR_CONTINUOUS_BOUNDARY_MINUTES = 19 * 60 + 21; // 7:21 PM continuous Time Out boundary -> locks display at 7:00 PM
 
 export interface DtrRuleOptions {
   workDate?: string | null;
   nightshiftRepair?: boolean;
+  otRequested?: boolean;
 }
 
 export function isSundayDate(workDate: string | null | undefined): boolean {
@@ -813,6 +827,27 @@ export function isSundayDate(workDate: string | null | undefined): boolean {
   if (!m) return false;
   const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   return !isNaN(dt.getTime()) && dt.getDay() === 0;
+}
+
+function getEffectiveMaxOutMinutes(inMins: number | null, nightshiftRepair?: boolean): number | null {
+  if (nightshiftRepair) return null;
+  const standardMins = REGULAR_WORKING_HOURS_PER_DAY * 60;
+  // Standard morning/daytime starts (up to 10:00 AM) cap Time Out at 7:00 PM (19:00).
+  // Late-start shifts (after 10:00 AM) can finish their 9-hour standard day (capped before midnight).
+  if (inMins !== null && inMins > 10 * 60 && inMins < DTR_MAX_TIME_OUT_MINUTES) {
+    return Math.min(inMins + standardMins, 23 * 60 + 59);
+  }
+  if (inMins === null || inMins < DTR_MAX_TIME_OUT_MINUTES) {
+    return DTR_MAX_TIME_OUT_MINUTES;
+  }
+  return null;
+}
+
+function formatMinutesAs24h(totalMins: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMins)));
+  const hh = Math.floor(clamped / 60);
+  const mm = clamped % 60;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
 export function capDtrTimeOut(
@@ -826,8 +861,9 @@ export function capDtrTimeOut(
   const outMins = parseTimeToMinutes(rawOut);
   if (outMins === null) return rawOut;
   const inMins = parseTimeToMinutes(String(timeIn || ""));
-  if ((inMins === null || inMins < DTR_MAX_TIME_OUT_MINUTES) && outMins > DTR_MAX_TIME_OUT_MINUTES) {
-    return "19:00";
+  const capMins = getEffectiveMaxOutMinutes(inMins, opts?.nightshiftRepair);
+  if (capMins !== null && outMins > capMins) {
+    return formatMinutesAs24h(capMins);
   }
   return rawOut;
 }
@@ -840,19 +876,16 @@ export function calculateDtrMinutes(
 ): number {
   const inMins = parseTimeToMinutes(String(timeIn || ""));
   if (inMins === null) return 0;
+  const capMins = getEffectiveMaxOutMinutes(inMins, opts?.nightshiftRepair);
   const outMins = parseTimeToMinutes(String(timeOut || ""));
   if (outMins === null) {
     if (typeof liveNowMinutes === "number" && Number.isFinite(liveNowMinutes)) {
-      const effectiveNow = (!opts?.nightshiftRepair && inMins < DTR_MAX_TIME_OUT_MINUTES)
-        ? Math.min(liveNowMinutes, DTR_MAX_TIME_OUT_MINUTES)
-        : liveNowMinutes;
+      const effectiveNow = capMins !== null ? Math.min(liveNowMinutes, capMins) : liveNowMinutes;
       return Math.max(0, effectiveNow - inMins);
     }
     return 0;
   }
-  const effectiveOut = (!opts?.nightshiftRepair && inMins < DTR_MAX_TIME_OUT_MINUTES && outMins > DTR_MAX_TIME_OUT_MINUTES)
-    ? DTR_MAX_TIME_OUT_MINUTES
-    : outMins;
+  const effectiveOut = (capMins !== null && outMins > capMins) ? capMins : outMins;
   let mins = effectiveOut - inMins;
   if (mins < 0) mins += 1440;
   return mins;
@@ -888,13 +921,17 @@ export interface DtrShiftBreakdown {
   standardMins: number;
   regularMins: number;
   lackingMins: number;
+  uncoveredLackingMins: number;
   inShiftWorkedMins: number;
+  excessBeyondNineMins: number;
   grossOtMins: number;
   finalOtMins: number;
+  otRequested: boolean;
   shiftStartLabel: string;
   shiftEndLabel: string;
   isSunday: boolean;
   nightshiftRepair: boolean;
+  cappedTimeOut: string;
 }
 
 export function calculateShiftBreakdown(
@@ -903,77 +940,43 @@ export function calculateShiftBreakdown(
   totalWorkedOverride?: number | null,
   opts?: DtrRuleOptions
 ): DtrShiftBreakdown {
-  const standardMins = REGULAR_WORKING_HOURS_PER_DAY * 60; // 540 mins (9 hours)
+  const standardMins = REGULAR_WORKING_HOURS_PER_DAY * 60; // Strictly 540 mins (9-hour standard day, any Time In / Time Out)
   const isSun = isSundayDate(opts?.workDate);
   const nightshiftRepair = Boolean(opts?.nightshiftRepair);
-  const inMins = parseTimeToMinutes(String(firstTimeIn || ""));
+  const otRequested = opts?.otRequested !== undefined ? Boolean(opts.otRequested || nightshiftRepair) : true;
   const cappedOut = capDtrTimeOut(firstTimeIn, lastTimeOut, opts);
-  const outMins = parseTimeToMinutes(cappedOut);
   const computedWorked =
     typeof totalWorkedOverride === "number" && Number.isFinite(totalWorkedOverride)
       ? Math.max(0, Math.round(totalWorkedOverride))
       : calculateDtrMinutes(firstTimeIn, cappedOut, null, opts);
 
+  // Any 9 hours of work in a day satisfies the 9-hour standard regardless of Time In / Time Out clock times.
   const regularMins = Math.min(standardMins, computedWorked);
+  const inShiftWorkedMins = regularMins;
+  const lackingMins = Math.max(0, standardMins - regularMins);
+  const excessBeyondNineMins = Math.max(0, computedWorked - standardMins);
 
-  // Standard 9h shift anchor:
-  // Mon–Sat: 8:00 AM–5:00 PM (or 7:00 AM–4:00 PM shift) | Sunday: 10:00 AM–7:00 PM
-  const isSevenShift = !isSun && inMins !== null && inMins >= 6 * 60 + 30 && inMins < 7 * 60 + 45;
-  const shiftStart = isSun ? 10 * 60 : (isSevenShift ? 7 * 60 : 8 * 60);
-  const shiftEnd = shiftStart + standardMins; // 1140 (7:00 PM) on Sunday
-  const shiftStartLabel = isSun ? "10:00 AM" : (isSevenShift ? "7:00 AM" : "8:00 AM");
-  const shiftEndLabel = isSun ? "7:00 PM" : (isSevenShift ? "4:00 PM" : "5:00 PM");
-
-  let lateMins = 0;
-  let inShiftWorkedMins = regularMins;
-  let grossOtMins = Math.max(0, computedWorked - standardMins);
-  let finalOtMins = grossOtMins;
-
-  if (inMins !== null && outMins !== null) {
-    let effOut = outMins;
-    if (effOut < inMins) effOut += 1440;
-    const effIn = Math.max(inMins, shiftStart);
-    const windowOut = Math.min(effOut, shiftEnd);
-    inShiftWorkedMins = Math.max(0, Math.min(computedWorked, windowOut - effIn));
-    lateMins = Math.max(0, standardMins - inShiftWorkedMins);
-    if (isSun) {
-      // Sunday O.T.: any hours worked before 10:00 AM OR beyond 7:00 PM when Operations Fix/Install/Repair/Nightshift is requested
-      const earlyBefore10 = inMins < shiftStart ? Math.max(0, Math.min(effOut, shiftStart) - inMins) : 0;
-      const after7Pm = nightshiftRepair ? Math.max(0, effOut - shiftEnd) : 0;
-      grossOtMins = earlyBefore10 + after7Pm;
-      finalOtMins = Math.min(Math.max(0, computedWorked - standardMins), grossOtMins);
-    } else {
-      grossOtMins = Math.max(0, effOut - shiftEnd);
-      finalOtMins = Math.max(0, computedWorked - standardMins);
-    }
-  } else {
-    lateMins = Math.max(0, standardMins - computedWorked);
-    if (isSun) {
-      if (inMins !== null) {
-        const impliedOut = inMins + computedWorked;
-        const earlyBefore10 = inMins < shiftStart ? Math.max(0, Math.min(impliedOut, shiftStart) - inMins) : 0;
-        const after7Pm = nightshiftRepair ? Math.max(0, impliedOut - shiftEnd) : 0;
-        grossOtMins = earlyBefore10 + after7Pm;
-        finalOtMins = Math.min(Math.max(0, computedWorked - standardMins), grossOtMins);
-      } else if (!nightshiftRepair) {
-        grossOtMins = 0;
-        finalOtMins = 0;
-      }
-    }
-  }
+  // Beyond 9 hours counts as O.T. only if requested/approved (or Nightshift/Operations Repair is enabled).
+  const grossOtMins = otRequested ? excessBeyondNineMins : 0;
+  const finalOtMins = Math.max(0, grossOtMins - lackingMins);
+  const uncoveredLackingMins = Math.max(0, lackingMins - grossOtMins);
 
   return {
     workedMins: computedWorked,
     standardMins,
     regularMins,
-    lackingMins: lateMins,
+    lackingMins,
+    uncoveredLackingMins,
     inShiftWorkedMins,
+    excessBeyondNineMins,
     grossOtMins,
     finalOtMins,
-    shiftStartLabel,
-    shiftEndLabel,
+    otRequested,
+    shiftStartLabel: "Any Time In",
+    shiftEndLabel: "9h Std",
     isSunday: isSun,
     nightshiftRepair,
+    cappedTimeOut: cappedOut,
   };
 }
 
@@ -1511,10 +1514,16 @@ export function fmtHalfSheetDate(v: unknown): string {
 export function fmtTime12h(t: unknown): string {
   const s = String(t || "").trim();
   if (!s) return "";
-  if (/[ap]m$/i.test(s)) return s.toUpperCase();
-  const m = s.match(/^(\d{1,2}):(\d{2})/);
+  const ampmMatch = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap]m)$/i);
+  if (ampmMatch) {
+    let h12 = Number(ampmMatch[1]) % 12;
+    if (h12 === 0) h12 = 12;
+    return `${h12}:${ampmMatch[2]} ${ampmMatch[3].toUpperCase()}`;
+  }
+  const m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?/);
   if (!m) return s;
   let h = Number(m[1]);
+  if (!Number.isFinite(h) || h < 0 || h > 23) return s;
   const suf = h >= 12 ? "PM" : "AM";
   h = h % 12 || 12;
   return `${h}:${m[2]} ${suf}`;
@@ -1788,6 +1797,182 @@ export function resolvePayrollDtrWindow(
   };
 }
 
+export interface AutoPayrollCycleSummary {
+  cycle: "15th" | "30th";
+  preset: "1-15" | "16-end";
+  title: string;
+  payoutLabel: string;
+  periodStart: string;
+  periodEnd: string;
+  dtrStart: string;
+  dtrEnd: string;
+  entryCount: number;
+  workedDays: number;
+  regularHours: number;
+  grossOtHours: number;
+  lackingHours: number;
+  finalOtHours: number;
+  nightDiffHours: number;
+  estimatedOtPay: number;
+  estimatedNightPay: number;
+  savedPayslipId: string | null;
+}
+
+export function computeNightDiffMinutesForShift(timeIn: string | null | undefined, timeOut: string | null | undefined): number {
+  const inMin = parseTimeToMinutes(String(timeIn || ""));
+  const outMinRaw = parseTimeToMinutes(String(timeOut || ""));
+  if (inMin === null || outMinRaw === null) return 0;
+  let outMin = outMinRaw;
+  if (outMin <= inMin) outMin += 1440;
+  const windows: Array<[number, number]> = [
+    [0, 360],
+    [1320, 1800],
+    [2760, 3240],
+  ];
+  let total = 0;
+  windows.forEach(([ws, we]) => {
+    const s = Math.max(inMin, ws);
+    const e = Math.min(outMin, we);
+    if (e > s) total += e - s;
+  });
+  return total;
+}
+
+export function computeAutoPayrollCycles(
+  targetYm: string,
+  dtrs: any[],
+  userId: string,
+  payslips: PayslipRecord[] = [],
+  basicPayRef = 0
+): AutoPayrollCycleSummary[] {
+  const match = String(targetYm || "").trim().match(/^(\d{4})-(\d{2})$/);
+  const now = new Date();
+  const y = match ? Number(match[1]) : now.getFullYear();
+  const m = match ? Number(match[2]) : now.getMonth() + 1;
+  const pad = (x: number) => String(x).padStart(2, "0");
+  const lastDay = new Date(y, m, 0).getDate();
+  const prevMo = m === 1 ? 12 : m - 1;
+  const prevYr = m === 1 ? y - 1 : y;
+  const todayStr = localDateKey(now);
+  const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+  const specs: Array<{
+    cycle: "15th" | "30th";
+    preset: "1-15" | "16-end";
+    title: string;
+    payoutLabel: string;
+    periodStart: string;
+    periodEnd: string;
+    dtrStart: string;
+    dtrEnd: string;
+  }> = [
+    {
+      cycle: "15th",
+      preset: "1-15",
+      title: "15th Payout Cycle",
+      payoutLabel: "DTR Period 26–10",
+      periodStart: `${y}-${pad(m)}-01`,
+      periodEnd: `${y}-${pad(m)}-15`,
+      dtrStart: `${prevYr}-${pad(prevMo)}-26`,
+      dtrEnd: `${y}-${pad(m)}-10`,
+    },
+    {
+      cycle: "30th",
+      preset: "16-end",
+      title: "30th Payout Cycle",
+      payoutLabel: "DTR Period 11–25",
+      periodStart: `${y}-${pad(m)}-16`,
+      periodEnd: `${y}-${pad(m)}-${pad(lastDay)}`,
+      dtrStart: `${y}-${pad(m)}-11`,
+      dtrEnd: `${y}-${pad(m)}-25`,
+    },
+  ];
+
+  return specs.map(spec => {
+    const rows = (dtrs || []).filter(d => {
+      if (String(d.user_id) !== String(userId)) return false;
+      const wd = String(d.work_date || "");
+      return wd >= spec.dtrStart && wd <= spec.dtrEnd;
+    });
+
+    const dayBuckets = new Map<string, { firstIn: string | null; lastOut: string | null; mins: number; nsRepair: boolean; otRequested: boolean }>();
+    let nightMins = 0;
+
+    rows.forEach(d => {
+      const day = String(d.work_date || "");
+      const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
+      const ruleOpts = { workDate: day, nightshiftRepair: meta.nightshiftRepair };
+      const cappedOut = capDtrTimeOut(d.time_in, d.time_out, ruleOpts);
+      const mins = calculateDtrMinutes(d.time_in, cappedOut, null, ruleOpts);
+      nightMins += computeNightDiffMinutesForShift(d.time_in, cappedOut);
+      const rowOtRequested = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
+      const bucket = dayBuckets.get(day) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false, otRequested: false };
+      if (!bucket.firstIn && d.time_in) bucket.firstIn = d.time_in;
+      if (cappedOut && cappedOut !== d.time_in) bucket.lastOut = cappedOut;
+      bucket.mins += mins;
+      if (meta.nightshiftRepair) bucket.nsRepair = true;
+      if (rowOtRequested) bucket.otRequested = true;
+      dayBuckets.set(day, bucket);
+    });
+
+    let regMins = 0;
+    let grossDayOtMins = 0;
+    let uncoveredLackingMins = 0;
+    let totalDailyLackingMins = 0;
+    let dailyNetOtMins = 0;
+
+    dayBuckets.forEach((b, day) => {
+      const bd = calculateShiftBreakdown(b.firstIn, b.lastOut, b.mins, {
+        workDate: day,
+        nightshiftRepair: b.nsRepair,
+        otRequested: b.otRequested,
+      });
+      regMins += bd.regularMins;
+      grossDayOtMins += bd.grossOtMins;
+      totalDailyLackingMins += bd.lackingMins;
+      dailyNetOtMins += bd.finalOtMins;
+      const isClosed = Boolean(b.lastOut) || day < todayStr;
+      if (b.mins > 0 && isClosed) {
+        uncoveredLackingMins += bd.uncoveredLackingMins;
+      }
+    });
+
+    const finalOtMins = Math.max(0, dailyNetOtMins - uncoveredLackingMins);
+    const workedDays = dayBuckets.size;
+    const regularHours = r2(regMins / 60);
+    const grossOtHours = r2(grossDayOtMins / 60);
+    const lackingHours = r2(totalDailyLackingMins / 60);
+    const finalOtHours = r2(finalOtMins / 60);
+    const nightDiffHours = r2(nightMins / 60);
+
+    const denomHours = Math.max(1, (workedDays > 0 ? workedDays : 13) * REGULAR_WORKING_HOURS_PER_DAY);
+    const hourlyRate = basicPayRef > 0 ? basicPayRef / denomHours : 0;
+    const estimatedOtPay = hourlyRate > 0 ? r2(finalOtHours * hourlyRate * 1.25) : 0;
+    const estimatedNightPay = hourlyRate > 0 ? r2(nightDiffHours * hourlyRate * 0.1) : 0;
+
+    const existing = (payslips || []).find(
+      p =>
+        String(p.user_id) === String(userId) &&
+        ((p.period_start === spec.periodStart && p.period_end === spec.periodEnd) ||
+          (p.dtr_cutoff_start === spec.dtrStart && p.dtr_cutoff_end === spec.dtrEnd))
+    );
+
+    return {
+      ...spec,
+      entryCount: rows.length,
+      workedDays,
+      regularHours,
+      grossOtHours,
+      lackingHours,
+      finalOtHours,
+      nightDiffHours,
+      estimatedOtPay,
+      estimatedNightPay,
+      savedPayslipId: existing ? String(existing.id) : null,
+    };
+  });
+}
+
 export function isPayslipNotice(n: any): boolean {
   return String(n?.body || "").includes("[[PAYSLIP_DATA:");
 }
@@ -1796,8 +1981,34 @@ export function isTimePicAccessNotice(n: any): boolean {
   return String(n?.body || "").includes("[[TIME_PIC_REPS:");
 }
 
+export function isTravelNotice(n: any): boolean {
+  return String(n?.body || "").includes("[[TRAVEL_DATA:");
+}
+
 export function isHiddenSystemNotice(n: any): boolean {
-  return isStoryNotice(n) || isSiteMetaNotice(n) || isPayslipNotice(n) || isTimePicAccessNotice(n);
+  return isStoryNotice(n) || isSiteMetaNotice(n) || isPayslipNotice(n) || isTimePicAccessNotice(n) || isTravelNotice(n);
+}
+
+export function buildTravelNoticeBody(rec: Record<string, any>): string {
+  return `Travel booking (${rec.travel_mode || "flight"}): ${rec.origin_code || ""} → ${rec.destination_code || ""}\n[[TRAVEL_DATA:${JSON.stringify(rec)}]]`;
+}
+
+export function parseTravelFromAppNotice(n: any): Record<string, any> | null {
+  const raw = String(n?.body || "");
+  const match = raw.match(/\[\[TRAVEL_DATA:([\s\S]*?)\]\]/);
+  if (!match) return null;
+  try {
+    const p = JSON.parse(match[1]);
+    if (!p || !p.origin_code) return null;
+    return {
+      ...p,
+      id: `notice:${n.id}`,
+      app_notification_id: String(n.id),
+      created_at: p.created_at || n.created_at || new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function buildTimePicAccessAppNoticeBody(repIds: string[]): string {

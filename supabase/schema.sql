@@ -1403,5 +1403,344 @@ CREATE INDEX IF NOT EXISTS idx_dtr_time_logs_pic_date_mode
 CREATE INDEX IF NOT EXISTS idx_schedules_created_at_desc ON public.schedules (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reports_created_at_desc ON public.service_delivery_reports (created_at DESC);
 
+/* 15. REGIONAL 24H ACTIVE TEAM ANALYTICS, SITE CLUSTERING INDEXES & AUTO PAYROLL CYCLES (15TH = 26-10, 30TH = 11-25) */
+ALTER TABLE public.sites ADD COLUMN IF NOT EXISTS region TEXT DEFAULT 'Visayas';
+ALTER TABLE public.sites ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+ALTER TABLE public.sites ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+ALTER TABLE public.dtr_entries ADD COLUMN IF NOT EXISTS overtime_approved BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE public.dtr_entries ADD COLUMN IF NOT EXISTS approved_by TEXT;
+ALTER TABLE public.dtr_entries ADD COLUMN IF NOT EXISTS nightshift_repair BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.payslips ADD COLUMN IF NOT EXISTS dtr_cutoff_start DATE;
+ALTER TABLE public.payslips ADD COLUMN IF NOT EXISTS dtr_cutoff_end DATE;
+
+CREATE INDEX IF NOT EXISTS idx_sites_region_coords
+  ON public.sites (region, latitude, longitude)
+  WHERE latitude IS NOT NULL AND longitude IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_employee_locations_updated_user
+  ON public.employee_locations (updated_at DESC, user_id);
+
+CREATE INDEX IF NOT EXISTS idx_dtr_entries_work_date_user
+  ON public.dtr_entries (work_date DESC, user_id);
+
+CREATE INDEX IF NOT EXISTS idx_payslips_period_range
+  ON public.payslips (user_id, period_start DESC, period_end DESC);
+
+CREATE OR REPLACE FUNCTION public.get_active_team_by_region_24h()
+RETURNS TABLE (
+  region TEXT,
+  active_count BIGINT,
+  member_names TEXT[]
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  WITH recent_users AS (
+    SELECT DISTINCT
+      p.user_id AS user_id,
+      COALESCE(NULLIF(TRIM(p.full_name::TEXT), ''), p.email::TEXT, 'Staff') AS display_name,
+      CASE
+        WHEN LOWER(COALESCE(p.area::TEXT, '') || ' ' || COALESCE(p.team::TEXT, '') || ' ' || COALESCE(s.region::TEXT, '')) LIKE '%mindanao%'
+          OR LOWER(COALESCE(p.area::TEXT, '')) ~ '(davao|cagayan de oro|cdo|general santos|gensan|zamboanga|butuan|surigao)'
+          OR (el_recent.latitude IS NOT NULL AND el_recent.latitude < 9.7)
+          THEN 'Mindanao'
+        WHEN LOWER(COALESCE(p.area::TEXT, '') || ' ' || COALESCE(p.team::TEXT, '') || ' ' || COALESCE(s.region::TEXT, '')) LIKE '%visayas%'
+          OR LOWER(COALESCE(p.area::TEXT, '')) ~ '(cebu|iloilo|bacolod|bohol|tagbilaran|leyte|tacloban|dumaguete|mandaue|lapu)'
+          OR (el_recent.latitude IS NOT NULL AND el_recent.latitude >= 9.7 AND el_recent.latitude < 12.6)
+          THEN 'Visayas'
+        ELSE 'Luzon'
+      END AS norm_region
+    FROM public.profiles p
+    JOIN public.user_roles ur
+      ON ur.user_id = p.user_id
+     AND ur.approval_status = 'approved'
+    LEFT JOIN LATERAL (
+      SELECT el.latitude, el.longitude
+      FROM public.employee_locations el
+      WHERE el.user_id = p.user_id AND el.updated_at >= NOW() - INTERVAL '24 hours'
+      ORDER BY el.updated_at DESC
+      LIMIT 1
+    ) el_recent ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT d.location
+      FROM public.dtr_entries d
+      WHERE d.user_id = p.user_id AND d.created_at >= NOW() - INTERVAL '24 hours'
+      ORDER BY d.created_at DESC
+      LIMIT 1
+    ) d_recent ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT tl.location
+      FROM public.dtr_time_logs tl
+      WHERE tl.user_id = p.user_id AND tl.created_at >= NOW() - INTERVAL '24 hours'
+      ORDER BY tl.created_at DESC
+      LIMIT 1
+    ) tl_recent ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT st.region
+      FROM public.sites st
+      WHERE LOWER(TRIM(st.name::TEXT)) = LOWER(TRIM(COALESCE(NULLIF(d_recent.location::TEXT, ''), tl_recent.location::TEXT)))
+      LIMIT 1
+    ) s ON TRUE
+    WHERE el_recent.latitude IS NOT NULL
+       OR d_recent.location IS NOT NULL
+       OR tl_recent.location IS NOT NULL
+  ),
+  regions AS (
+    SELECT unnest(ARRAY['Luzon', 'Visayas', 'Mindanao']) AS region
+  )
+  SELECT
+    r.region,
+    COALESCE(COUNT(ru.user_id), 0) AS active_count,
+    COALESCE(ARRAY_AGG(ru.display_name ORDER BY ru.display_name) FILTER (WHERE ru.user_id IS NOT NULL), ARRAY[]::TEXT[]) AS member_names
+  FROM regions r
+  LEFT JOIN recent_users ru ON ru.norm_region = r.region
+  GROUP BY r.region
+  ORDER BY CASE r.region WHEN 'Luzon' THEN 1 WHEN 'Visayas' THEN 2 ELSE 3 END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_payroll_cycle_summary(
+  p_year INT,
+  p_month INT,
+  p_user_id UUID DEFAULT NULL
+)
+RETURNS TABLE (
+  cycle_code TEXT,
+  payout_label TEXT,
+  dtr_start DATE,
+  dtr_end DATE,
+  payout_start DATE,
+  payout_end DATE,
+  user_id UUID,
+  days_worked BIGINT,
+  regular_hours NUMERIC,
+  gross_ot_hours NUMERIC,
+  lacking_hours NUMERIC,
+  net_ot_hours NUMERIC,
+  saved_payslip_id UUID
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  WITH target_month AS (
+    SELECT make_date(p_year, p_month, 1) AS m_start
+  ),
+  cycles AS (
+    SELECT
+      '15th'::TEXT AS cycle_code,
+      '15th Payout (DTR 26–10)'::TEXT AS payout_label,
+      ((SELECT m_start FROM target_month) - INTERVAL '1 month' + INTERVAL '25 days')::DATE AS dtr_start,
+      ((SELECT m_start FROM target_month) + INTERVAL '9 days')::DATE AS dtr_end,
+      (SELECT m_start FROM target_month)::DATE AS payout_start,
+      ((SELECT m_start FROM target_month) + INTERVAL '14 days')::DATE AS payout_end
+    UNION ALL
+    SELECT
+      '30th'::TEXT AS cycle_code,
+      '30th Payout (DTR 11–25)'::TEXT AS payout_label,
+      ((SELECT m_start FROM target_month) + INTERVAL '10 days')::DATE AS dtr_start,
+      ((SELECT m_start FROM target_month) + INTERVAL '24 days')::DATE AS dtr_end,
+      ((SELECT m_start FROM target_month) + INTERVAL '15 days')::DATE AS payout_start,
+      ((SELECT m_start FROM target_month) + INTERVAL '1 month' - INTERVAL '1 day')::DATE AS payout_end
+  ),
+  parsed_entries AS (
+    SELECT
+      c.cycle_code,
+      d.user_id,
+      d.work_date::DATE AS work_date,
+      COALESCE(d.nightshift_repair, FALSE) AS ns_repair,
+      (
+        COALESCE(d.overtime_approved, FALSE)
+        OR COALESCE(d.nightshift_repair, FALSE)
+        OR NULLIF(TRIM(d.approved_by::TEXT), '') IS NOT NULL
+      ) AS ot_requested,
+      CASE
+        WHEN NULLIF(TRIM(d.time_in::TEXT), '') ~ '^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$'
+          THEN TRIM(d.time_in::TEXT)::TIME
+        ELSE NULL
+      END AS t_in,
+      CASE
+        WHEN NULLIF(TRIM(d.time_out::TEXT), '') ~ '^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$'
+          THEN TRIM(d.time_out::TEXT)::TIME
+        ELSE NULL
+      END AS t_out
+    FROM cycles c
+    JOIN public.dtr_entries d
+      ON d.work_date::DATE BETWEEN c.dtr_start AND c.dtr_end
+     AND (p_user_id IS NULL OR d.user_id = p_user_id)
+  ),
+  entry_durations AS (
+    SELECT
+      cycle_code,
+      user_id,
+      work_date,
+      ot_requested,
+      CASE
+        WHEN t_in IS NOT NULL AND t_out IS NOT NULL THEN
+          (
+            CASE
+              WHEN (
+                CASE
+                  WHEN ns_repair THEN EXTRACT(EPOCH FROM t_out) / 60.0
+                  WHEN EXTRACT(EPOCH FROM t_in) / 60.0 > 600.0 AND EXTRACT(EPOCH FROM t_in) / 60.0 < 1140.0
+                    THEN LEAST(EXTRACT(EPOCH FROM t_out) / 60.0, LEAST((EXTRACT(EPOCH FROM t_in) / 60.0) + 540.0, 1439.0))
+                  WHEN EXTRACT(EPOCH FROM t_in) / 60.0 < 1140.0
+                    THEN LEAST(EXTRACT(EPOCH FROM t_out) / 60.0, 1140.0)
+                  ELSE EXTRACT(EPOCH FROM t_out) / 60.0
+                END
+              ) < (EXTRACT(EPOCH FROM t_in) / 60.0)
+              THEN (
+                CASE
+                  WHEN ns_repair THEN EXTRACT(EPOCH FROM t_out) / 60.0
+                  WHEN EXTRACT(EPOCH FROM t_in) / 60.0 > 600.0 AND EXTRACT(EPOCH FROM t_in) / 60.0 < 1140.0
+                    THEN LEAST(EXTRACT(EPOCH FROM t_out) / 60.0, LEAST((EXTRACT(EPOCH FROM t_in) / 60.0) + 540.0, 1439.0))
+                  WHEN EXTRACT(EPOCH FROM t_in) / 60.0 < 1140.0
+                    THEN LEAST(EXTRACT(EPOCH FROM t_out) / 60.0, 1140.0)
+                  ELSE EXTRACT(EPOCH FROM t_out) / 60.0
+                END + 1440.0
+              )
+              ELSE (
+                CASE
+                  WHEN ns_repair THEN EXTRACT(EPOCH FROM t_out) / 60.0
+                  WHEN EXTRACT(EPOCH FROM t_in) / 60.0 > 600.0 AND EXTRACT(EPOCH FROM t_in) / 60.0 < 1140.0
+                    THEN LEAST(EXTRACT(EPOCH FROM t_out) / 60.0, LEAST((EXTRACT(EPOCH FROM t_in) / 60.0) + 540.0, 1439.0))
+                  WHEN EXTRACT(EPOCH FROM t_in) / 60.0 < 1140.0
+                    THEN LEAST(EXTRACT(EPOCH FROM t_out) / 60.0, 1140.0)
+                  ELSE EXTRACT(EPOCH FROM t_out) / 60.0
+                END
+              )
+            END - (EXTRACT(EPOCH FROM t_in) / 60.0)
+          )
+        ELSE 0.0
+      END AS entry_mins
+    FROM parsed_entries
+  ),
+  daily_dtr AS (
+    SELECT
+      cycle_code,
+      user_id,
+      work_date,
+      BOOL_OR(ot_requested) AS ot_requested,
+      SUM(GREATEST(0.0, entry_mins)) AS worked_mins
+    FROM entry_durations
+    GROUP BY cycle_code, user_id, work_date
+    HAVING SUM(GREATEST(0.0, entry_mins)) > 0
+  ),
+  daily_breakdown AS (
+    SELECT
+      cycle_code,
+      user_id,
+      work_date,
+      LEAST(540.0, worked_mins) AS reg_mins,
+      CASE
+        WHEN ot_requested THEN GREATEST(0.0, worked_mins - 540.0)
+        ELSE 0.0
+      END AS gross_ot_mins,
+      GREATEST(0.0, 540.0 - LEAST(540.0, worked_mins)) AS lacking_mins
+    FROM daily_dtr
+  ),
+  cycle_totals AS (
+    SELECT
+      cycle_code,
+      user_id,
+      COUNT(*) AS days_worked,
+      SUM(reg_mins) AS sum_reg_mins,
+      SUM(gross_ot_mins) AS sum_gross_ot_mins,
+      SUM(lacking_mins) AS sum_lacking_mins
+    FROM daily_breakdown
+    GROUP BY cycle_code, user_id
+  )
+  SELECT
+    c.cycle_code,
+    c.payout_label,
+    c.dtr_start,
+    c.dtr_end,
+    c.payout_start,
+    c.payout_end,
+    ct.user_id,
+    COALESCE(ct.days_worked, 0) AS days_worked,
+    ROUND(COALESCE(ct.sum_reg_mins, 0) / 60.0, 2) AS regular_hours,
+    ROUND(COALESCE(ct.sum_gross_ot_mins, 0) / 60.0, 2) AS gross_ot_hours,
+    ROUND(GREATEST(0, COALESCE(ct.sum_lacking_mins, 0) - COALESCE(ct.sum_gross_ot_mins, 0)) / 60.0, 2) AS lacking_hours,
+    ROUND(GREATEST(0, COALESCE(ct.sum_gross_ot_mins, 0) - COALESCE(ct.sum_lacking_mins, 0)) / 60.0, 2) AS net_ot_hours,
+    (
+      SELECT ps.id
+      FROM public.payslips ps
+      WHERE ps.user_id = ct.user_id
+        AND ps.period_start = c.payout_start
+        AND ps.period_end = c.payout_end
+      ORDER BY ps.created_at DESC
+      LIMIT 1
+    ) AS saved_payslip_id
+  FROM cycles c
+  LEFT JOIN cycle_totals ct ON ct.cycle_code = c.cycle_code
+  ORDER BY c.payout_start ASC;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_active_team_by_region_24h() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_payroll_cycle_summary(INT, INT, UUID) TO authenticated;
+
+/* 16. CHEAPEST FLIGHTS & SHIP / FERRY BOOKING PERSISTENCE */
+CREATE TABLE IF NOT EXISTS public.travel_bookings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  passenger_name TEXT NOT NULL DEFAULT '',
+  travel_mode TEXT NOT NULL DEFAULT 'flight' CHECK (travel_mode IN ('flight', 'ship')),
+  carrier TEXT NOT NULL DEFAULT '',
+  origin_code TEXT NOT NULL DEFAULT '',
+  origin_name TEXT NOT NULL DEFAULT '',
+  destination_code TEXT NOT NULL DEFAULT '',
+  destination_name TEXT NOT NULL DEFAULT '',
+  departure_date DATE,
+  return_date DATE,
+  departure_time_12 TEXT NOT NULL DEFAULT '',
+  arrival_time_12 TEXT NOT NULL DEFAULT '',
+  cabin_class TEXT NOT NULL DEFAULT '',
+  passengers INT NOT NULL DEFAULT 1,
+  estimated_fare NUMERIC(12,2) NOT NULL DEFAULT 0,
+  booking_reference TEXT NOT NULL DEFAULT '',
+  booking_url TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'booked', 'confirmed', 'completed', 'cancelled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_travel_bookings_created_at ON public.travel_bookings (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_travel_bookings_mode_date ON public.travel_bookings (travel_mode, departure_date DESC);
+CREATE INDEX IF NOT EXISTS idx_travel_bookings_user ON public.travel_bookings (user_id, created_at DESC);
+
+ALTER TABLE public.travel_bookings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS travel_bookings_select ON public.travel_bookings;
+CREATE POLICY travel_bookings_select ON public.travel_bookings
+  FOR SELECT USING (public.is_approved_user() OR public.is_manager());
+
+DROP POLICY IF EXISTS travel_bookings_insert ON public.travel_bookings;
+CREATE POLICY travel_bookings_insert ON public.travel_bookings
+  FOR INSERT WITH CHECK ((public.is_approved_user() AND auth.uid() = user_id) OR public.is_manager());
+
+DROP POLICY IF EXISTS travel_bookings_update ON public.travel_bookings;
+CREATE POLICY travel_bookings_update ON public.travel_bookings
+  FOR UPDATE USING (auth.uid() = user_id OR public.is_manager())
+  WITH CHECK (auth.uid() = user_id OR public.is_manager());
+
+DROP POLICY IF EXISTS travel_bookings_delete ON public.travel_bookings;
+CREATE POLICY travel_bookings_delete ON public.travel_bookings
+  FOR DELETE USING (auth.uid() = user_id OR public.is_manager());
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'travel_bookings'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.travel_bookings;
+  END IF;
+END $$;
+
 NOTIFY pgrst, 'reload schema';
+
 

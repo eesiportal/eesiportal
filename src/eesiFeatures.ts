@@ -17,6 +17,7 @@ import {
   buildSiteMetaAppNoticeBody,
   buildTimeLogAppNoticeBody,
   buildTimePicAccessAppNoticeBody,
+  buildTravelNoticeBody,
   buildUnitNotesWithManual,
   calculateDtrHours,
   calculateDtrMinutes,
@@ -28,6 +29,8 @@ import {
   checkNetwork,
   closeSheet,
   compressImageToDataUrl,
+  computeAutoPayrollCycles,
+  computeNightDiffMinutesForShift,
   confirmDialog,
   deleteStorageFile,
   esc,
@@ -88,6 +91,7 @@ import {
   fetchReverseGeocode,
   getCachedUserGpsCoords,
   getLocalPayslipsKey,
+  getLocalTravelBookingsKey,
   haversineMeters,
   initAddSitePinPicker,
   initSitesMapOverview,
@@ -112,6 +116,7 @@ import {
   loadSchedules,
   loadSites,
   loadTimeLogs,
+  loadTravelBookings,
   loadUnits,
   markNoticeDeleted,
   markNoticeRead,
@@ -126,6 +131,7 @@ import {
   resolveSiteCoordinatesByName,
   saveLastView,
   scheduleSiteMapLazyInit,
+  setLiveMapView,
   timelineReports,
 } from "./eesiData";
 import {
@@ -158,6 +164,30 @@ const SYSTEM_ANNOUNCEMENTS = [
 ];
 
 /* ==================== ACCESS / NAVIGATION ==================== */
+const TRANSIENT_OVERLAY_IDS = [
+  "siteUnitsOverlay",
+  "unitActionOverlay",
+  "siteMapOverlay",
+  "adminMemberOverlay",
+  "leaveFormOverlay",
+  "leaveSheetPreviewOverlay",
+  "scheduleFormOverlay",
+  "unitFormOverlay",
+  "unitManualOverlay",
+  "dtrEditOverlay",
+  "pmsRecordOverlay",
+  "changePasswordOverlay",
+  "addSiteOverlay",
+  "timemarkCamOverlay",
+  "storyCreateOverlay",
+  "storyViewerOverlay",
+];
+
+function closeTransientPageOverlays(): void {
+  try { closeSheet(); } catch {}
+  TRANSIENT_OVERLAY_IDS.forEach(id => $(id)?.classList.add("hidden"));
+}
+
 export function updateAccess(): void {
   const canCreateChecklist = !isManager();
   const canViewPics = canViewTimePictures();
@@ -168,10 +198,12 @@ export function updateAccess(): void {
   document.querySelectorAll(".manager-only").forEach(el => el.classList.toggle("hidden", !isManager()));
   $("dtrTimePicsTab")?.classList.toggle("hidden", !canViewPics);
   document.querySelectorAll<HTMLElement>('[onclick*="go(\'members\')"]').forEach(el => el.classList.toggle("hidden", !isManager()));
-  if (!isManager() && ["members", "pending"].includes(runtime.currentPage)) {
+  const forbiddenPage =
+    (!isManager() && ["members", "pending", "live-map"].includes(runtime.currentPage)) ||
+    (!isAdmin() && runtime.currentPage === "admin");
+  if (forbiddenPage) {
+    $(`page-${runtime.currentPage}`)?.classList.add("hidden");
     runtime.currentPage = "home";
-    $("page-members")?.classList.add("hidden");
-    $("page-pending")?.classList.add("hidden");
     $("page-home")?.classList.remove("hidden");
   }
   if (!canViewPics && runtime.currentDtrTab === "time_pics") {
@@ -187,6 +219,7 @@ export function go(p: string, opts: { skipScrollReset?: boolean } = {}): void {
   if (p === "live-map" && !isManager()) { toast("Admin or Representative access only"); return; }
   const pageEl = $("page-" + p);
   if (!pageEl) { toast("Page not found"); return; }
+  closeTransientPageOverlays();
   document.querySelectorAll(".page").forEach(el => el.classList.add("hidden"));
   pageEl.classList.remove("hidden");
   triggerAndroidHapticTap();
@@ -201,14 +234,21 @@ export function go(p: string, opts: { skipScrollReset?: boolean } = {}): void {
   else if (p === "schedule") { renderScheduleSiteOptions(); renderAssigneesPicker(); renderSchedules(); }
   else if (p === "sites") { renderSites(); scheduleSiteMapLazyInit(); }
   else if (p === "units") { void ensureAmcbUnitsSeeded(); renderUnitSiteOptions(); renderUnits(); }
-  else if (p === "reports") { renderReportSites(); renderReports(); if (runtime.reportsViewMode === "search") runSearch(); }
+  else if (p === "reports") {
+    renderReportSites();
+    if (runtime.reportsViewMode === "pms-records" && isManager()) openReportsView("pms-records", { skipSave: true });
+    else if (runtime.reportsViewMode === "checklist" && !isManager()) openReportsView("checklist", { skipSave: true });
+    else if (runtime.reportsViewMode === "search") openReportsView("search", { skipSave: true });
+    else { renderReports(); }
+  }
   else if (p === "dtr") { renderConnectedPickers(); renderDtr(); autoFillDtrFromSchedule(false); renderTimeLog(); if (runtime.currentDtrTab === "time_pics") renderTimePicsGallery(); }
   else if (p === "payroll") { renderPayroll(); }
+  else if (p === "travel") { renderTravel(); if (!(state.travelBookings || []).length) void loadTravelBookings(); }
   else if (p === "notes") { renderConnectedPickers(); renderNotes(); renderRecs(); }
   else if (p === "leave") { renderLeave(); renderLeaveBalances(); }
   else if (p === "notices") { renderNotices(); loadAppNotifications(); loadApprovalNotifications(); loadRecentChatNotices(); }
   else if (p === "chat") { renderChatList(); renderMessages(); }
-  else if (p === "live-map") { setTimeout(() => { hooks.renderLiveOnlineMembers?.(); loadLiveMap({ fit: true }); }, 40); }
+  else if (p === "live-map") { setTimeout(() => { setLiveMapView(runtime.liveMapView || "both"); hooks.renderLiveOnlineMembers?.(); loadLiveMap({ fit: true }); }, 40); }
   else if (p === "profile") renderProfile();
   else if (p === "admin") renderAdmin();
   if (!opts.skipScrollReset) window.scrollTo({ top: 0, behavior: "auto" });
@@ -218,24 +258,25 @@ export function go(p: string, opts: { skipScrollReset?: boolean } = {}): void {
 
 export function renderAll(): void {
   renderHome();
-  renderMembers();
-  renderOnline();
-  renderPending();
-  renderAnnouncements();
-  renderSchedules();
-  renderSites();
-  renderUnits();
-  renderDtr();
-  renderPayroll();
-  renderNotes();
-  renderRecs();
   renderNotices();
-  renderChatList();
-  renderLeave();
-  renderLeaveBalances();
-  renderReports();
-  renderPmsRecords();
   renderConnectedPickers();
+  const p = runtime.currentPage || "home";
+  if (p === "members") renderMembers();
+  else if (p === "online") renderOnline();
+  else if (p === "pending") renderPending();
+  else if (p === "announcements") renderAnnouncements();
+  else if (p === "schedule") renderSchedules();
+  else if (p === "sites") renderSites();
+  else if (p === "units") renderUnits();
+  else if (p === "reports") { renderReports(); renderPmsRecords(); }
+  else if (p === "dtr") { renderDtr(); renderTimeLog(); if (runtime.currentDtrTab === "time_pics") renderTimePicsGallery(); }
+  else if (p === "payroll") renderPayroll();
+  else if (p === "travel") renderTravel();
+  else if (p === "notes") { renderNotes(); renderRecs(); }
+  else if (p === "leave") { renderLeave(); renderLeaveBalances(); }
+  else if (p === "chat") { renderChatList(); renderMessages(); }
+  else if (p === "profile") renderProfile();
+  else if (p === "admin") renderAdmin();
 }
 
 /* ==================== SCHEDULES VISIBILITY & 30-MIN SHIFT PUSH REMINDERS ==================== */
@@ -662,6 +703,7 @@ function getLiveDtrTodaySummary(): {
   totalMins: number;
   hasNightshiftRepair: boolean;
   activeNightshiftRepair: boolean;
+  hasOtRequestedToday: boolean;
 } {
   const now = new Date();
   const todayStr = localDateKey(now);
@@ -682,6 +724,10 @@ function getLiveDtrTodaySummary(): {
   const activeMeta = activeEntry ? parseDtrJobMeta(activeEntry.job, activeEntry.approved_by, activeEntry.nightshift_repair) : null;
   const activeNightshiftRepair = Boolean(activeMeta?.nightshiftRepair);
   const hasNightshiftRepair = myToday.some(d => parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair).nightshiftRepair);
+  const hasOtRequestedToday = myToday.some(d => {
+    const m = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
+    return Boolean(d.overtime_approved || m.nightshiftRepair || m.approvedBy);
+  });
   const liveMins = activeEntry
     ? calculateDtrMinutes(activeEntry.time_in, null, nowMins, { workDate: todayStr, nightshiftRepair: activeNightshiftRepair })
     : 0;
@@ -695,6 +741,7 @@ function getLiveDtrTodaySummary(): {
     totalMins: closedMins + liveMins,
     hasNightshiftRepair,
     activeNightshiftRepair,
+    hasOtRequestedToday,
   };
 }
 
@@ -706,8 +753,8 @@ export function renderDtrLiveStatus(): void {
     const outVal = val("dtrOut").trim();
     const dateVal = val("dtrDate").trim() || summary.todayStr;
     const isFormNsRepair = Boolean(($("dtrNightshiftOrRepair") as HTMLInputElement | null)?.checked);
-    const formRuleOpts = { workDate: dateVal, nightshiftRepair: isFormNsRepair };
-    const dayTag = isSundayDate(dateVal) ? "Sun 10AM–7PM" : "Mon–Sat";
+    const isFormOtRequested = Boolean(($("dtrOvertimeApproved") as HTMLInputElement | null)?.checked) || isFormNsRepair;
+    const formRuleOpts = { workDate: dateVal, nightshiftRepair: isFormNsRepair, otRequested: isFormOtRequested };
     const nsTag = isFormNsRepair ? " · 🌙 Nightshift/Repair" : "";
     let hintHtml = "";
     if (inVal && outVal) {
@@ -716,39 +763,30 @@ export function renderDtrLiveStatus(): void {
       const wasCapped = cappedOutVal !== outVal && !!outVal;
       const bd = calculateShiftBreakdown(inVal, cappedOutVal, null, formRuleOpts);
       const capNote = wasCapped ? " (7:00 PM max without Nightshift/Repair)" : "";
-      const sundayNoOtNote = bd.isSunday && !bd.nightshiftRepair && bd.workedMins > bd.regularMins && bd.finalOtMins === 0
-        ? " (Sunday O.T. needs <10:00 AM start or Operations Fix/Install/Repair)"
+      const unrequestedOtNote = bd.excessBeyondNineMins > 0 && !bd.otRequested
+        ? ` · Beyond 9h: <b>${esc(formatDtrDuration(bd.excessBeyondNineMins))}</b> <span class="muted">(Check "Requested O.T." to count as O.T.)</span>`
         : "";
-      if (bd.lackingMins > 0 && bd.grossOtMins > 0 && bd.finalOtMins >= 0 && (!bd.isSunday || bd.nightshiftRepair || bd.finalOtMins > 0)) {
+      if (bd.lackingMins > 0) {
         hintHtml =
-          `⏱ [${esc(dayTag)}${nsTag}] Worked: <b>${esc(formatDtrDuration(bd.workedMins))}</b> (${(bd.workedMins / 60).toFixed(2)} hrs)` +
-          ` · Std 9h (${esc(bd.shiftStartLabel)}–${esc(bd.shiftEndLabel)}): <b>${esc(formatDtrDuration(bd.inShiftWorkedMins))}</b>` +
-          ` <span class="muted">(Lacking ${esc(formatDtrDuration(bd.lackingMins))})</span>` +
-          ` · O.T.: <b>${esc(formatDtrDuration(bd.grossOtMins))}</b> − <b>${esc(formatDtrDuration(bd.lackingMins))}</b> = Final O.T.: <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>` +
+          `⏱ [9h Std${nsTag}] Worked: <b>${esc(formatDtrDuration(bd.workedMins))}</b> (${(bd.workedMins / 60).toFixed(2)} hrs)` +
+          ` · Lacking: <b>${esc(formatDtrDuration(bd.lackingMins))}</b> · Final O.T.: <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>` +
           ` · Time Out: <b>${esc(outLbl)}</b>${capNote}`;
-      } else if (bd.lackingMins > 0) {
-        hintHtml =
-          `⏱ [${esc(dayTag)}${nsTag}] Worked: <b>${esc(formatDtrDuration(bd.workedMins))}</b> (${(bd.workedMins / 60).toFixed(2)} hrs)` +
-          ` · Std 9h (${esc(bd.shiftStartLabel)}–${esc(bd.shiftEndLabel)}): Lacking <b>${esc(formatDtrDuration(bd.lackingMins))}</b>` +
-          ` · Final O.T.: <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>${sundayNoOtNote} · Time Out: <b>${esc(outLbl)}</b>${capNote}`;
       } else {
         hintHtml =
-          `⏱ [${esc(dayTag)}${nsTag}] Worked: <b>${esc(formatDtrDuration(bd.workedMins))}</b> (${(bd.workedMins / 60).toFixed(2)} hrs)` +
-          ` · Reg: <b>${esc(formatDtrDuration(bd.regularMins))}</b> · Final O.T.: <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>${sundayNoOtNote}` +
+          `⏱ [9h Std${nsTag}] Worked: <b>${esc(formatDtrDuration(bd.workedMins))}</b> (${(bd.workedMins / 60).toFixed(2)} hrs)` +
+          ` · Reg: <b>${esc(formatDtrDuration(bd.regularMins))}</b> · Final O.T.: <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>${unrequestedOtNote}` +
           ` · Time Out: <b>${esc(outLbl)}</b>${capNote}`;
       }
     } else if (inVal && dateVal === summary.todayStr) {
       const liveMins = calculateDtrMinutes(inVal, null, summary.nowMins, formRuleOpts);
       const bd = calculateShiftBreakdown(inVal, null, liveMins, formRuleOpts);
-      const cappedAt7Pm = !isFormNsRepair && summary.nowMins >= 19 * 60 && liveMins > 0;
+      const cappedAt7Pm = !isFormNsRepair && summary.nowMins >= 19 * 60 && liveMins > 0 && capDtrTimeOut(inVal, "23:59", formRuleOpts) === "19:00";
       hintHtml =
-        `🟢 [${esc(dayTag)}${nsTag}] Counting from <b>${esc(fmtTime12h(inVal) || inVal)}</b>: <b>${esc(formatDtrDuration(liveMins))}</b>` +
+        `🟢 [9h Std${nsTag}] Counting from <b>${esc(fmtTime12h(inVal) || inVal)}</b>: <b>${esc(formatDtrDuration(liveMins))}</b>` +
         ` (${(liveMins / 60).toFixed(2)} hrs) · Reg: ${esc(formatDtrDuration(bd.regularMins))} / 9h 00m, Final O.T.: ${esc(formatDtrDuration(bd.finalOtMins))}` +
         (cappedAt7Pm ? " · <b>Stopped at 7:00 PM Time Out</b>" : "");
     } else {
-      hintHtml = isSundayDate(dateVal)
-        ? `📅 Sunday rule: Regular 10:00 AM–7:00 PM (9h). O.T. applies if starting before 10:00 AM or past 7:00 PM with Operations Fix/Install/Repair.`
-        : `📅 Mon–Sat rule: Regular 8:00 AM–5:00 PM (9h). O.T. 5:01–7:00 PM (7:01 PM+ requires Nightshift/Operations Repair).`;
+      hintHtml = `📅 Standard work day: <b>9 hours</b> (any Time In / Time Out). Work beyond 9 hours counts as O.T. only when <b>Requested O.T.</b> is checked.`;
     }
     if (formHint.dataset.lastHtml !== hintHtml) {
       formHint.dataset.lastHtml = hintHtml;
@@ -759,9 +797,13 @@ export function renderDtrLiveStatus(): void {
   let statusHtml = "";
   if (summary.activeEntry) {
     const inLbl = fmtTime12h(summary.activeEntry.time_in) || summary.activeEntry.time_in;
-    const activeOpts = { workDate: summary.todayStr, nightshiftRepair: summary.hasNightshiftRepair };
+    const activeOpts = {
+      workDate: summary.todayStr,
+      nightshiftRepair: summary.hasNightshiftRepair,
+      otRequested: summary.hasOtRequestedToday,
+    };
     const bd = calculateShiftBreakdown(summary.activeEntry.time_in, null, summary.totalMins, activeOpts);
-    const cappedAt7Pm = !summary.activeNightshiftRepair && summary.nowMins >= 19 * 60 && summary.liveMins > 0;
+    const cappedAt7Pm = !summary.activeNightshiftRepair && summary.nowMins >= 19 * 60 && summary.liveMins > 0 && capDtrTimeOut(summary.activeEntry.time_in, "23:59", activeOpts) === "19:00";
     statusHtml =
       `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">` +
       `<div><span class="sess-badge now" style="margin-left:0;margin-right:6px;">${cappedAt7Pm ? "🔴 Stopped 7:00 PM" : "● Live Counting"}</span>` +
@@ -779,11 +821,12 @@ export function renderDtrLiveStatus(): void {
     const bd = calculateShiftBreakdown(summary.latestClosed.time_in, cappedClosedOut, summary.totalMins, {
       workDate: summary.todayStr,
       nightshiftRepair: summary.hasNightshiftRepair,
+      otRequested: summary.hasOtRequestedToday,
     });
-    const breakdownPart = bd.lackingMins > 0 && bd.grossOtMins > 0 && (!bd.isSunday || bd.nightshiftRepair || bd.finalOtMins > 0)
-      ? ` · OT ${esc(formatDtrDuration(bd.grossOtMins))} − ${esc(formatDtrDuration(bd.lackingMins))} lacking = Final O.T. <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>`
-      : bd.lackingMins > 0
-        ? ` · Lacking ${esc(formatDtrDuration(bd.lackingMins))} · Final O.T. <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>`
+    const breakdownPart = bd.lackingMins > 0
+      ? ` · Lacking ${esc(formatDtrDuration(bd.lackingMins))} · Final O.T. <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>`
+      : bd.excessBeyondNineMins > 0 && !bd.otRequested
+        ? ` · Reg ${esc(formatDtrDuration(bd.regularMins))} · O.T. not requested`
         : ` · Reg ${esc(formatDtrDuration(bd.regularMins))} · Final O.T. <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>`;
     statusHtml =
       `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">` +
@@ -1008,7 +1051,7 @@ export function renderHomeShareFeed(): void {
       const modeBadge = isOut ? '<span class="badge" style="border-color:rgba(239,68,68,.5);color:#fca5a5;">🔴 Time Out</span>' : '<span class="sess-badge now" style="margin-left:0;">🟢 Time In</span>';
       const who = l.sender_name || profileName(l.user_id);
       const safeImg = l.localPreviewUrl ? String(l.localPreviewUrl) : safeUrl(l.image_url);
-      const timeTxt = l.time_12 || l.time_24 || "";
+      const timeTxt = l.time_12 || fmtTime12h(l.time_24) || "";
       const metaStr = [
         timeTxt ? "⏰ " + timeTxt : "",
         l.work_date ? fmtDay(l.work_date) : "",
@@ -3829,12 +3872,64 @@ function renderUnitsHealthBar(): void {
   }
 }
 
+export function openReportsView(
+  mode: "list" | "checklist" | "pms-records" | "search",
+  opts: { reportType?: string; skipSave?: boolean } = {}
+): void {
+  if (mode === "checklist" && isManager()) mode = "pms-records";
+  if (mode === "pms-records" && !isManager()) mode = "checklist";
+  runtime.reportsViewMode = mode;
+  document.querySelectorAll<HTMLElement>("#reportTypeTabs .tab").forEach(x => x.classList.remove("active"));
+
+  if (mode === "checklist") {
+    state.reportType = "checklist";
+    document.querySelector('#reportTypeTabs [data-report-type="checklist"]')?.classList.add("active");
+    $("reportContent")?.classList.add("hidden");
+    $("searchView")?.classList.add("hidden");
+    $("pmsChecklistPanel")?.classList.add("hidden");
+    $("pmsReportContent")?.classList.remove("hidden");
+    $("pmsRecordsView")?.classList.add("hidden");
+    $("pmsChecklistView")?.classList.remove("hidden");
+    renderPmsSiteOptions();
+  } else if (mode === "pms-records") {
+    document.querySelector("#pmsRecordsTab")?.classList.add("active");
+    $("reportContent")?.classList.add("hidden");
+    $("searchView")?.classList.add("hidden");
+    $("pmsChecklistPanel")?.classList.add("hidden");
+    $("pmsReportContent")?.classList.remove("hidden");
+    $("pmsRecordsView")?.classList.remove("hidden");
+    $("pmsChecklistView")?.classList.add("hidden");
+    renderPmsRecordsFilters();
+    renderPmsRecords();
+    void loadPmsRecords();
+  } else if (mode === "search") {
+    $("reportSearchTab")?.classList.add("active");
+    $("reportContent")?.classList.add("hidden");
+    $("pmsReportContent")?.classList.add("hidden");
+    $("pmsChecklistPanel")?.classList.add("hidden");
+    $("searchView")?.classList.remove("hidden");
+    runSearch();
+  } else {
+    if (opts.reportType) state.reportType = opts.reportType;
+    if (isManager() && state.reportType === "checklist") state.reportType = "service";
+    document.querySelector(`#reportTypeTabs [data-report-type="${state.reportType}"]`)?.classList.add("active");
+    $("reportContent")?.classList.remove("hidden");
+    $("pmsReportContent")?.classList.add("hidden");
+    $("pmsChecklistPanel")?.classList.add("hidden");
+    $("searchView")?.classList.add("hidden");
+    renderReports();
+  }
+  if (!opts.skipSave) saveLastView();
+}
+
 export function openPmsQuickShortcut(): void {
+  runtime.reportsViewMode = isManager() ? "pms-records" : "checklist";
   go("reports");
-  setTimeout(() => {
-    const tab = document.querySelector<HTMLElement>('#reportTypeTabs [data-report-type="checklist"]');
-    tab?.click();
-  }, 50);
+}
+
+export function openReportSearchView(): void {
+  runtime.reportsViewMode = "search";
+  go("reports");
 }
 
 export function openTroubleUnitsFilter(): void {
@@ -4515,10 +4610,13 @@ export function renderDtr(): void {
   for (const grp of dayGroups) {
     let dayTotalMins = 0;
     let dayNsRepair = false;
+    let dayOtRequested = false;
     for (const d of grp.entries) {
       const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
       if (meta.nightshiftRepair) dayNsRepair = true;
-      const rowOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair };
+      const rowOtRequested = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
+      if (rowOtRequested) dayOtRequested = true;
+      const rowOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair, otRequested: rowOtRequested };
       const isOpenToday =
         String(d.work_date) === todayStr &&
         Boolean(d.time_in) &&
@@ -4535,11 +4633,12 @@ export function renderDtr(): void {
         meta.unitName ? `[${meta.unitName}]` : "",
         meta.cleanJob,
         meta.nightshiftRepair ? "[🌙 Nightshift/Repair]" : "",
-        meta.approvedBy ? `(${meta.approvedBy})` : "",
+        meta.approvedBy ? `(${meta.approvedBy})` : (rowOtRequested ? "[O.T. Req]" : ""),
       ].filter(Boolean).join(" ");
+      const timeInDisplay = fmtTime12h(d.time_in) || "—";
       const timeOutDisplay = isOpenToday
         ? '<span class="badge" style="margin-left:0;">⏱ Active</span>'
-        : esc(cappedOut || "—");
+        : esc(fmtTime12h(cappedOut) || "—");
       const hrsDisplay = mins > 0 || isOpenToday
         ? (isOpenToday ? "⏱ " : "") + esc(formatDtrDuration(mins)) +
           ` <span class="muted">(${hrs.toFixed(2)}h)</span>` +
@@ -4547,7 +4646,7 @@ export function renderDtr(): void {
         : "0.00";
       bodyHtmlParts.push(
         "<tr><td>" + esc(fmtTableDate(d.work_date)) + "</td><td>" + esc(employeeDisplayName(d.user_id)) + "</td><td>" +
-        esc([d.location, jobText].filter(Boolean).join(" · ")) + "</td><td><b>" + esc(d.time_in || "—") + "</b></td><td><b>" +
+        esc([d.location, jobText].filter(Boolean).join(" · ")) + "</td><td><b>" + esc(timeInDisplay) + "</b></td><td><b>" +
         timeOutDisplay + "</b></td><td>" + hrsDisplay + "</td><td>" +
         (canDelete ? '<button class="gray small-btn" type="button" onclick="openEditDtr(\'' + esc(d.id) + '\')" aria-label="Edit DTR">✏️</button> ' : "") +
         (canDelete ? '<button class="red small-btn" type="button" data-act="del-dtr" data-id="' + esc(d.id) + '">×</button>' : "") + "</td></tr>"
@@ -4560,12 +4659,13 @@ export function renderDtr(): void {
     const dayBd = calculateShiftBreakdown(firstEntryIn, lastEntryOut, dayTotalMins, {
       workDate: grp.workDate,
       nightshiftRepair: dayNsRepair,
+      otRequested: dayOtRequested,
     });
     const dayRegMins = dayBd.regularMins;
     const dayOtMins = dayBd.finalOtMins;
     const isClosedDay = Boolean(lastEntryOut) || grp.workDate < todayStr;
     const dayUncoveredLackingMins = (dayTotalMins > 0 && isClosedDay)
-      ? Math.max(0, dayBd.standardMins - dayBd.workedMins)
+      ? dayBd.uncoveredLackingMins
       : 0;
     allDaysTotalMins += dayTotalMins;
     allDaysRegMins += dayRegMins;
@@ -4574,18 +4674,14 @@ export function renderDtr(): void {
     empStat.uncoveredLackingMins += dayUncoveredLackingMins;
     empOtStats.set(grp.userId, empStat);
 
-    const dayRuleBadge = dayBd.isSunday
-      ? (dayBd.nightshiftRepair ? " · Sun 10AM–7PM + 🌙 NS/Repair" : " · Sun 10AM–7PM")
-      : (dayBd.nightshiftRepair ? " · 🌙 NS/Repair" : "");
-    const dayBreakdownSub = dayBd.isSunday && !dayBd.nightshiftRepair && dayBd.workedMins > dayBd.regularMins && dayOtMins === 0
-      ? `(Sun 10AM–7PM: ${esc(formatDtrDuration(dayRegMins))} Reg · Final O.T.: 0 mins [Needs <10AM start or Ops Fix/Install/Repair])`
-      : dayBd.lackingMins > 0 && dayBd.grossOtMins > 0 && dayUncoveredLackingMins === 0
-        ? `(Std 9h${dayRuleBadge}: ${esc(formatDtrDuration(dayBd.inShiftWorkedMins))} [Lacking ${esc(formatDtrDuration(dayBd.lackingMins))}] · OT: ${esc(formatDtrDuration(dayBd.grossOtMins))} − ${esc(formatDtrDuration(dayBd.lackingMins))} = Final O.T.: ${esc(formatDtrDuration(dayOtMins))})`
-        : dayUncoveredLackingMins > 0
-          ? `(Reg: ${esc(formatDtrDuration(dayRegMins))} / 9h 00m${dayRuleBadge} · Lacking: ${esc(formatDtrDuration(dayUncoveredLackingMins))} [Deducted from overall O.T.] · Final O.T.: 0 mins)`
-          : dayBd.lackingMins > 0 && lastEntryOut
-            ? `(Reg: ${esc(formatDtrDuration(dayRegMins))} / 9h 00m${dayRuleBadge} · Lacking: ${esc(formatDtrDuration(dayBd.lackingMins))} · Final O.T.: 0 mins)`
-            : `(Reg: ${esc(formatDtrDuration(dayRegMins))}${dayRuleBadge} · O.T.: ${esc(formatDtrDuration(dayOtMins))})`;
+    const dayRuleBadge = dayBd.nightshiftRepair ? " · 🌙 NS/Repair" : "";
+    const dayBreakdownSub = dayBd.excessBeyondNineMins > 0 && !dayBd.otRequested
+      ? `(Std 9h${dayRuleBadge}: ${esc(formatDtrDuration(dayRegMins))} · +${esc(formatDtrDuration(dayBd.excessBeyondNineMins))} beyond 9h [O.T. not requested] · Final O.T.: 0 mins)`
+      : dayUncoveredLackingMins > 0
+        ? `(Reg: ${esc(formatDtrDuration(dayRegMins))} / 9h 00m${dayRuleBadge} · Lacking: ${esc(formatDtrDuration(dayUncoveredLackingMins))} [Deducted from overall O.T.] · Final O.T.: 0 mins)`
+        : dayBd.lackingMins > 0 && lastEntryOut
+          ? `(Reg: ${esc(formatDtrDuration(dayRegMins))} / 9h 00m${dayRuleBadge} · Lacking: ${esc(formatDtrDuration(dayBd.lackingMins))} · Final O.T.: 0 mins)`
+          : `(Reg: ${esc(formatDtrDuration(dayRegMins))}${dayRuleBadge} · O.T.: ${esc(formatDtrDuration(dayOtMins))})`;
 
     bodyHtmlParts.push(
       '<tr class="dtr-day-total-row">' +
@@ -4625,7 +4721,7 @@ export function renderDtr(): void {
   if (tfoot) {
     const otFormulaDesc = allDaysUncoveredLackingMins > 0
       ? `Day O.T.: ${esc(formatDtrDuration(allDaysGrossOtMins))} − Lacking: ${esc(formatDtrDuration(allDaysUncoveredLackingMins))} = Final Overall O.T.: ${esc(formatDtrDuration(allDaysOtMins))}`
-      : `Mon–Sat Reg: 8AM–5PM, max 7PM · Sun Reg: 10AM–7PM · NS/Repair unlocks 7:01PM+`;
+      : `9h Standard/day (any Time In/Out) · Beyond 9h counts as O.T. when Requested O.T. is checked`;
     tfoot.innerHTML = rows.length
       ? '<tr class="dtr-all-ot-row">' +
         '<td colspan="5"><b>⏱️ ' + (allDaysUncoveredLackingMins > 0 ? "Final Total Overall O.T." : "All Working Days O.T.") + '</b> <span class="muted">(' + otFormulaDesc + ")</span></td>" +
@@ -4929,7 +5025,9 @@ export async function addDtr(): Promise<void> {
   const unitName = val("dtrUnit").trim();
   const jobRaw = val("dtrJob").trim();
   const nsBox = $("dtrNightshiftOrRepair") as HTMLInputElement | null;
+  const otBox = $("dtrOvertimeApproved") as HTMLInputElement | null;
   const nightshiftRepair = Boolean(nsBox?.checked);
+  const overtimeApproved = Boolean(otBox?.checked || nightshiftRepair);
   const jobFull = buildDtrJobWithApproval(unitName, jobRaw, "", false, nightshiftRepair);
   const rawTimeIn = val("dtrIn") || null;
   const rawTimeOut = val("dtrOut") || null;
@@ -4942,7 +5040,7 @@ export async function addDtr(): Promise<void> {
       job: jobFull || null,
       time_in: rawTimeIn,
       time_out: cappedTimeOut,
-      overtime_approved: true,
+      overtime_approved: overtimeApproved,
       nightshift_repair: nightshiftRepair,
     });
   } catch (err: any) {
@@ -4958,6 +5056,7 @@ export async function addDtr(): Promise<void> {
   setVal("dtrIn", "");
   setVal("dtrOut", "");
   if (nsBox) nsBox.checked = false;
+  if (otBox) otBox.checked = false;
   suppressNotifications();
   await loadDtrs();
   renderHomeDtrStatus();
@@ -4976,7 +5075,7 @@ export function clearDtrForm(): void {
   const nsEl = $("dtrNightshiftOrRepair") as HTMLInputElement | null;
   if (nsEl) nsEl.checked = false;
   const otEl = $("dtrOvertimeApproved") as HTMLInputElement | null;
-  if (otEl) otEl.checked = true;
+  if (otEl) otEl.checked = false;
   renderDtrLiveStatus();
 }
 
@@ -5044,7 +5143,7 @@ export function renderTimeLog(): void {
       const metaBadges = [
         modeLabel,
         m.work_date ? "📅 " + fmtDay(m.work_date) : "",
-        m.time_12 || m.time_24 ? "⏰ " + (m.time_12 || m.time_24) : "",
+        m.time_12 || m.time_24 ? "⏰ " + (m.time_12 || fmtTime12h(m.time_24)) : "",
         m.location ? "📍 " + m.location : "",
         m.unit ? "🛗 " + m.unit : "",
       ].filter(Boolean);
@@ -5274,7 +5373,7 @@ export function renderTimePicsGallery(): void {
       items.map((m: any, idx: number) => {
         const imgUrl = m.localPreviewUrl ? String(m.localPreviewUrl) : safeUrl(m.image_url)!;
         const who = m.sender_name || profileName(m.user_id);
-        const timeStr = m.time_12 || m.time_24 || fmtClockShort(m.created_at) || "—";
+        const timeStr = m.time_12 || fmtTime12h(m.time_24) || fmtClockShort(m.created_at) || "—";
         const dateStr = m.work_date ? fmtDay(m.work_date) : fmtDay(String(m.created_at || "").slice(0, 10));
         const whereStr = [m.location, m.unit].filter(Boolean).join(" · ");
         const fullLabel = `${who} — ${modeTitle} (${timeStr})${dateStr ? " · " + dateStr : ""}`;
@@ -5354,7 +5453,7 @@ export function renderTimePicsGallery(): void {
 function fmtClockShort(iso: unknown): string {
   if (!iso) return "";
   const d = new Date(String(iso));
-  return isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
 }
 
 async function insertTimeLogEntry(
@@ -5461,9 +5560,11 @@ async function writeAnalyzedTimeToDtr(
   location: string,
   unit: string,
   summary: string,
-  nightshiftRepair = false
+  nightshiftRepair = false,
+  otRequested = false
 ): Promise<{ dtrEntryId: string | null; savedTimeIn: string; savedTimeOut: string; keptLockedTimeOut?: boolean }> {
   if (!state.userId) throw new Error("Sign in required before saving DTR.");
+  const effOtRequested = Boolean(otRequested || nightshiftRepair);
   const schedWork = findScheduledWorkForUser(workDate);
   const scheduledJob = schedWork?.jobDescription || "";
   const cleanJobDesc = [
@@ -5486,6 +5587,7 @@ async function writeAnalyzedTimeToDtr(
     if (existingNoIn) {
       const exMeta = parseDtrJobMeta(existingNoIn.job, existingNoIn.approved_by, existingNoIn.nightshift_repair);
       const nextNs = nightshiftRepair || exMeta.nightshiftRepair;
+      const nextOt = effOtRequested || Boolean(existingNoIn.overtime_approved) || nextNs;
       const nextJob = existingNoIn.job
         ? (nightshiftRepair && !exMeta.nightshiftRepair
             ? buildDtrJobWithApproval(exMeta.unitName, exMeta.cleanJob, exMeta.approvedBy, runtime.dtrApprovedByColMissing, true)
@@ -5493,6 +5595,7 @@ async function writeAnalyzedTimeToDtr(
         : jobLabel;
       const updPayload: Record<string, any> = {
         time_in: time24,
+        overtime_approved: nextOt,
         ...(location && !existingNoIn.location ? { location } : {}),
         ...(nextJob ? { job: nextJob } : {}),
       };
@@ -5521,7 +5624,7 @@ async function writeAnalyzedTimeToDtr(
         job: jobLabel || null,
         time_in: time24,
         time_out: null,
-        overtime_approved: true,
+        overtime_approved: effOtRequested,
         nightshift_repair: nightshiftRepair,
       });
     }
@@ -5536,13 +5639,14 @@ async function writeAnalyzedTimeToDtr(
     if (openRow) {
       const openMeta = parseDtrJobMeta(openRow.job, openRow.approved_by, openRow.nightshift_repair);
       const rowNs = nightshiftRepair || openMeta.nightshiftRepair;
+      const rowOt = effOtRequested || Boolean(openRow.overtime_approved) || rowNs;
       const cappedOut = capDtrTimeOut(openRow.time_in, time24, { workDate, nightshiftRepair: rowNs });
       const updatedJob = nightshiftRepair && !openMeta.nightshiftRepair
         ? buildDtrJobWithApproval(openMeta.unitName, openMeta.cleanJob, openMeta.approvedBy, runtime.dtrApprovedByColMissing, true)
         : null;
       const updPayload: Record<string, any> = {
         time_out: cappedOut,
-        overtime_approved: true,
+        overtime_approved: rowOt,
         ...(location && !openRow.location ? { location } : {}),
         ...(updatedJob ? { job: updatedJob } : {}),
       };
@@ -5581,7 +5685,7 @@ async function writeAnalyzedTimeToDtr(
         job: jobLabel || null,
         time_in: null,
         time_out: cappedOut,
-        overtime_approved: true,
+        overtime_approved: effOtRequested,
         nightshift_repair: nightshiftRepair,
       });
       savedTimeOut = cappedOut;
@@ -5603,6 +5707,8 @@ async function writeAnalyzedTimeToDtr(
   if (savedTimeOut) setVal("dtrOut", savedTimeOut);
   const dtrNsEl = $("dtrNightshiftOrRepair") as HTMLInputElement | null;
   if (dtrNsEl) dtrNsEl.checked = nightshiftRepair;
+  const dtrOtEl = $("dtrOvertimeApproved") as HTMLInputElement | null;
+  if (dtrOtEl) dtrOtEl.checked = effOtRequested;
   renderDtrLiveStatus();
   buildDtrPaper();
 
@@ -5779,12 +5885,15 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
     }
 
     const timeLogNsRepair = Boolean(($("timeLogNightshiftOrRepair") as HTMLInputElement | null)?.checked);
-    const slotResult = await writeAnalyzedTimeToDtr(mode, workDate, time24, detectedLoc, selectedUnit, summary, timeLogNsRepair);
-    const slotText = `Time In: ${slotResult.savedTimeIn || "—"} | Time Out: ${slotResult.savedTimeOut || "—"}`;
+    const timeLogOtReq = Boolean(($("timeLogOtRequested") as HTMLInputElement | null)?.checked) || timeLogNsRepair;
+    const slotResult = await writeAnalyzedTimeToDtr(mode, workDate, time24, detectedLoc, selectedUnit, summary, timeLogNsRepair, timeLogOtReq);
+    const in12 = slotResult.savedTimeIn ? (fmtTime12h(slotResult.savedTimeIn) || slotResult.savedTimeIn) : "—";
+    const out12 = slotResult.savedTimeOut ? (fmtTime12h(slotResult.savedTimeOut) || slotResult.savedTimeOut) : "—";
+    const slotText = `Time In: ${in12} | Time Out: ${out12}`;
     const lockedNote = slotResult.keptLockedTimeOut
-      ? ` Time Out stayed locked at ${fmtTime12h(slotResult.savedTimeOut) || slotResult.savedTimeOut}.`
+      ? ` Time Out stayed locked at ${out12}.`
       : "";
-    const aiReadingMsg = `Done reading! AI verified ${modeLabel}: ${time12 || time24} (${fmtDay(workDate)}) and updated DTR (${slotText}).${lockedNote}${summary ? " " + summary : ""}`;
+    const aiReadingMsg = `Done reading! AI verified ${modeLabel}: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) and updated DTR (${slotText}).${lockedNote}${summary ? " " + summary : ""}`;
 
     await insertTimeLogEntry(
       {
@@ -5793,7 +5902,7 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
         mode,
         work_date: workDate,
         time_24: time24,
-        time_12: time12 || time24,
+        time_12: time12 || fmtTime12h(time24) || time24,
         location: detectedLoc || null,
         unit: selectedUnit || null,
         note: userNote || null,
@@ -5802,7 +5911,7 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
         dtr_entry_id: slotResult.dtrEntryId,
       },
       `${modeIcon} ${modeLabel} — ${senderName}`,
-      `AI Reading: ${time12 || time24} (${fmtDay(workDate)}) · Site: ${detectedLoc}${selectedUnit ? " (" + selectedUnit + ")" : ""} · ${slotResult.keptLockedTimeOut ? `Kept Time Out at ${fmtTime12h(slotResult.savedTimeOut) || slotResult.savedTimeOut}` : `Filled ${modeLabel} slot`}.`
+      `AI Reading: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) · Site: ${detectedLoc}${selectedUnit ? " (" + selectedUnit + ")" : ""} · ${slotResult.keptLockedTimeOut ? `Kept Time Out at ${out12}` : `Filled ${modeLabel} slot`}.`
     );
 
     const nextMode: "time_in" | "time_out" = mode === "time_in" ? "time_out" : "time_in";
@@ -5819,13 +5928,13 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
     renderDtrLiveStatus();
     if (statusEl) {
       statusEl.textContent = slotResult.keptLockedTimeOut
-        ? `✅ Uploaded! Time Out remained locked at ${fmtTime12h(slotResult.savedTimeOut) || slotResult.savedTimeOut} · ${slotText}`
-        : `✅ Done reading! Filled ${modeLabel} (${time12 || time24}) · ${slotText}${tmCfg.autoFlipMode ? ` · Next upload: ${nextLabel}` : ""}`;
+        ? `✅ Uploaded! Time Out remained locked at ${out12} · ${slotText}`
+        : `✅ Done reading! Filled ${modeLabel} (${time12 || fmtTime12h(time24) || time24}) · ${slotText}${tmCfg.autoFlipMode ? ` · Next upload: ${nextLabel}` : ""}`;
     }
     toast(
       slotResult.keptLockedTimeOut
-        ? `🔴 Time Out kept at ${fmtTime12h(slotResult.savedTimeOut) || slotResult.savedTimeOut}`
-        : `✅ ${modeLabel} (${time12 || time24}) saved!${tmCfg.autoFlipMode ? ` Next: ${nextLabel}` : ""}`
+        ? `🔴 Time Out kept at ${out12}`
+        : `✅ ${modeLabel} (${time12 || fmtTime12h(time24) || time24}) saved!${tmCfg.autoFlipMode ? ` Next: ${nextLabel}` : ""}`
     );
   } catch (err: any) {
     removeTempEntry();
@@ -5942,7 +6051,7 @@ export function openEditDtr(id: string): void {
   const otWrap = $("editDtrOvertimeWrap");
   if (otWrap) otWrap.classList.remove("hidden");
   const otBox = $("editDtrOvertimeApproved") as HTMLInputElement | null;
-  if (otBox) otBox.checked = true;
+  if (otBox) otBox.checked = Boolean(row.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
   $("dtrEditOverlay")?.classList.remove("hidden");
 }
 
@@ -5962,6 +6071,11 @@ export async function saveEditedDtr(): Promise<void> {
   const nightshiftRepair = Boolean(($("editDtrNightshiftOrRepair") as HTMLInputElement | null)?.checked);
   const timeOut = capDtrTimeOut(timeIn, val("editDtrOut").trim(), { workDate, nightshiftRepair });
   const approvedBy = val("editDtrApprovedBy").trim();
+  const overtimeApproved = Boolean(
+    ($("editDtrOvertimeApproved") as HTMLInputElement | null)?.checked ||
+    nightshiftRepair ||
+    approvedBy
+  );
 
   const basePayload: Record<string, any> = {
     work_date: workDate,
@@ -5969,7 +6083,7 @@ export async function saveEditedDtr(): Promise<void> {
     job: buildDtrJobWithApproval(unitName, cleanJob, approvedBy, runtime.dtrApprovedByColMissing, nightshiftRepair) || null,
     time_in: timeIn || null,
     time_out: timeOut || null,
-    overtime_approved: true,
+    overtime_approved: overtimeApproved,
   };
   if (!runtime.dtrApprovedByColMissing) basePayload.approved_by = approvedBy || null;
   if (!runtime.dtrNightshiftColMissing) basePayload.nightshift_repair = nightshiftRepair;
@@ -6032,31 +6146,35 @@ function buildDtrPaper(): void {
   runtime.activeDtrSigDataUrl = sigUrl;
   const sig = sigUrl ? '<img src="' + esc(sigUrl) + '" alt="Signature">' : "";
 
-  const dayMetaMap = new Map<string, { firstIn: string | null; lastOut: string | null; mins: number; nsRepair: boolean }>();
+  const dayMetaMap = new Map<string, { firstIn: string | null; lastOut: string | null; mins: number; nsRepair: boolean; otRequested: boolean }>();
   rows.forEach(d => {
     const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
     const dayKey = `${String(d.work_date || "")}::${String(d.user_id || "")}`;
     const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair };
     const mins = calculateDtrMinutes(d.time_in, d.time_out, null, ruleOpts);
     const capped = capDtrTimeOut(d.time_in, d.time_out, ruleOpts);
-    const cur = dayMetaMap.get(dayKey) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false };
+    const rowOtReq = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
+    const cur = dayMetaMap.get(dayKey) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false, otRequested: false };
     if (!cur.firstIn && d.time_in) cur.firstIn = d.time_in;
     if (capped && capped !== d.time_in) cur.lastOut = capped;
     cur.mins += mins;
     if (meta.nightshiftRepair) cur.nsRepair = true;
+    if (rowOtReq) cur.otRequested = true;
     dayMetaMap.set(dayKey, cur);
   });
 
   const body = rows.map(d => {
     const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
     const isSunday = isSundayDate(d.work_date);
-    const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair };
+    const rowOtReq = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
+    const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair, otRequested: rowOtReq };
     const dayKey = `${String(d.work_date || "")}::${String(d.user_id || "")}`;
     const dayInfo = dayMetaMap.get(dayKey);
     const dayBd = dayInfo
       ? calculateShiftBreakdown(dayInfo.firstIn, dayInfo.lastOut, dayInfo.mins, {
           workDate: d.work_date,
           nightshiftRepair: dayInfo.nsRepair,
+          otRequested: dayInfo.otRequested,
         })
       : null;
     const hasDailyOt = Boolean(dayBd && dayBd.finalOtMins > 0);
@@ -6152,7 +6270,7 @@ const DEFAULT_TIMEMARK_CFG: TimemarkConfig = {
   resolution: "4k",
   showGrid: true,
   showLogo: true,
-  showTitle: true,
+  showTitle: false,
   customTitle: "",
   showStyledNote: false,
   styledNoteText: "On Duty",
@@ -6168,7 +6286,7 @@ const DEFAULT_TIMEMARK_CFG: TimemarkConfig = {
   showNotes: false,
   notesText: "",
   showPhotoCode: true,
-  accentColor: "#fbbf24",
+  accentColor: "#facc15",
   ratio: "3:4",
   timerSeconds: 0,
   autoSaveOriginal: false,
@@ -6252,10 +6370,16 @@ function updateTimemarkMiniMap(lat: number, lng: number): void {
     return;
   }
   card.classList.remove("hidden");
-  const url = `/api/site-photo?tile=1&sat=1&lat=${encodeURIComponent(lat.toFixed(5))}&lng=${encodeURIComponent(lng.toFixed(5))}&z=17`;
+  const url = `/api/site-photo?tile=1&sat=1&nomarker=1&lat=${encodeURIComponent(lat.toFixed(5))}&lng=${encodeURIComponent(lng.toFixed(5))}&z=17`;
   if (timemarkMiniMapLoadedUrl !== url) {
     timemarkMiniMapLoadedUrl = url;
     img.src = url;
+  }
+  const cone = $("timemarkMiniMapCone");
+  if (cone) {
+    const hdg = timemarkCurrentCoords?.heading;
+    const deg = hdg !== null && hdg !== undefined && Number.isFinite(hdg) ? Math.round(hdg) : 210;
+    (cone as unknown as HTMLElement).style.transform = `translate(-50%,-50%) rotate(${deg}deg)`;
   }
 }
 
@@ -6323,8 +6447,12 @@ function getTimemarkStampData() {
   const siteObj = selectedSite ? state.sites.find(s => String(s.name || "").trim().toLowerCase() === selectedSite.toLowerCase()) : null;
   const siteFull = [selectedSite, siteObj?.address, siteObj?.city].filter(Boolean).join(", ");
   const addressDisplay = timemarkAddressText || siteFull || "EESI Field Site";
-  const timeShort = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const dateDisplay = now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "2-digit", year: "numeric" });
+  const hr24 = now.getHours();
+  const timeAmPm = hr24 >= 12 ? "PM" : "AM";
+  const hr12 = hr24 % 12 || 12;
+  const timeDigits = `${String(hr12).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const timeShort = `${timeDigits} ${timeAmPm}`;
+  const dateDisplay = now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
   const titleText = tmCfg.customTitle.trim() || (isOut ? "TIME OUT" : "TIME IN");
   const coordDisplay = timemarkCurrentCoords
     ? `${timemarkCurrentCoords.lat.toFixed(5)}°, ${timemarkCurrentCoords.lng.toFixed(5)}°`
@@ -6341,6 +6469,8 @@ function getTimemarkStampData() {
     selectedSite,
     unit,
     addressDisplay,
+    timeDigits,
+    timeAmPm,
     timeShort,
     dateDisplay,
     titleText,
@@ -6351,6 +6481,12 @@ function getTimemarkStampData() {
     whoStr,
   };
 }
+
+const TM_SHIELD_SVG =
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+  `<path d="M12 2.5L4.5 5.6v5.6c0 5.1 3.2 9.4 7.5 10.8 4.3-1.4 7.5-5.7 7.5-10.8V5.6L12 2.5z"/>` +
+  `<path d="M8.8 12.1l2.2 2.2 4.4-4.5"/>` +
+  `</svg>`;
 
 function buildTimemarkStampHtml(compact = false): string {
   const d = getTimemarkStampData();
@@ -6379,7 +6515,7 @@ function buildTimemarkStampHtml(compact = false): string {
   }
 
   const codeLine = tmCfg.showPhotoCode
-    ? `<div class="tm-stamp-code"><span style="display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;background:#38bdf8;color:#0f172a;font-size:10px;font-weight:900;">✓</span> Photo Code: ${esc(timemarkPhotoCode)}</div>`
+    ? `<div class="tm-stamp-code">${TM_SHIELD_SVG}<span>Photo Code: <b style="color:rgba(255,255,255,.94);">${esc(timemarkPhotoCode)}</b></span></div>`
     : "";
 
   if (tmCfg.templateId === "work_report" || tmCfg.templateId === "service") {
@@ -6427,28 +6563,35 @@ function buildTimemarkStampHtml(compact = false): string {
       `</div>` + codeLine;
   }
 
-  // Default "clock_in" & "photo_code" matching the exact video stamp
-  const showHeaderBar = tmCfg.showTitle || tmCfg.showTime || tmCfg.showLogo;
+  // Default "clock_in" & "photo_code" matching the exact Timemark reference photo
+  const showCustomBadge = tmCfg.showTitle && Boolean(tmCfg.customTitle.trim());
+  const showHeaderBar = showCustomBadge || tmCfg.showTime || tmCfg.showLogo;
   const headerBar = showHeaderBar
     ? `<div class="tm-stamp-bar">` +
-      (tmCfg.showTitle
+      (showCustomBadge
         ? `<span class="tm-stamp-badge${d.isOut ? " is-out" : ""}" style="background:${esc(tmCfg.accentColor)};" onclick="toggleTimemarkModeInsideCam()" title="Tap to switch Time In / Time Out">${esc(d.titleText)}</span>`
         : "") +
-      (tmCfg.showTime ? `<span class="tm-stamp-clock">${esc(d.timeShort)}</span>` : "") +
+      (tmCfg.showTime
+        ? `<span class="tm-stamp-clock-wrap"><span class="tm-stamp-clock">${esc(d.timeDigits)}</span><span class="tm-stamp-ampm">${esc(d.timeAmPm)}</span></span>`
+        : "") +
       logoSvg +
       `</div>`
     : "";
 
   const addressFull = d.selectedSite && !d.addressDisplay.toLowerCase().includes(d.selectedSite.toLowerCase())
-    ? `${d.selectedSite} · ${d.addressDisplay}`
+    ? `${d.selectedSite}, ${d.addressDisplay}`
     : d.addressDisplay;
 
+  const hasAccentBody = tmCfg.showTime || tmCfg.templateId === "clock_in" || tmCfg.showAddress || extraLines.length > 0;
+
   return `${styledNoteHtml}${headerBar}` +
-    `<div class="tm-stamp-lines">` +
-      (tmCfg.showTime || tmCfg.templateId === "clock_in" ? `<div>${esc(d.dateDisplay)}</div>` : "") +
-      (tmCfg.showAddress ? `<div>${esc(addressFull)}${d.unit ? ` · ${esc(d.unit)}` : ""}</div>` : "") +
-      (extraLines.length ? `<div>${extraLines.join(" · ")}</div>` : "") +
-    `</div>` +
+    (hasAccentBody
+      ? `<div class="tm-stamp-accent-block" style="border-left-color:${esc(tmCfg.accentColor || "#facc15")};">` +
+          (tmCfg.showTime || tmCfg.templateId === "clock_in" ? `<div class="tm-stamp-date">${esc(d.dateDisplay)}</div>` : "") +
+          (tmCfg.showAddress ? `<div class="tm-stamp-addr">${esc(addressFull)}${d.unit ? `, ${esc(d.unit)}` : ""}</div>` : "") +
+          (extraLines.length ? `<div class="tm-stamp-addr">${extraLines.join(" · ")}</div>` : "") +
+        `</div>`
+      : "") +
     codeLine;
 }
 
@@ -6479,6 +6622,20 @@ function updateTimemarkHud(): void {
     if (stampEl.dataset.lastHtml !== nextHtml) {
       stampEl.innerHTML = nextHtml;
       stampEl.dataset.lastHtml = nextHtml;
+    }
+  }
+
+  const edgeEl = $("timemarkVerifiedEdge");
+  if (edgeEl) {
+    if (tmCfg.showPhotoCode) {
+      edgeEl.classList.remove("hidden");
+      const nextEdgeHtml = `${TM_SHIELD_SVG}<span>${esc(timemarkPhotoCode)} &nbsp; Timemark Verified</span>`;
+      if (edgeEl.dataset.lastHtml !== nextEdgeHtml) {
+        edgeEl.innerHTML = nextEdgeHtml;
+        edgeEl.dataset.lastHtml = nextEdgeHtml;
+      }
+    } else {
+      edgeEl.classList.add("hidden");
     }
   }
 
@@ -6784,7 +6941,7 @@ export function renderTimemarkEditFields(): void {
       label: `Styled Note${tmCfg.styledNoteText ? ": " + tmCfg.styledNoteText : ""}`,
       extra: `<button type="button" class="tm-icon-btn" style="min-height:28px!important;font-size:11px!important;" onclick="openTimemarkStyledNoteModal()">Aa</button>`
     },
-    { key: "showTime", label: `Time (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})` },
+    { key: "showTime", label: `Time (${new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })})` },
     { key: "showAddress", label: "Address & Work Site" },
     { key: "showCoordinate", label: "Coordinate (Lat / Lng)" },
     { key: "showMap", label: "Map: Mini-Map Pin" },
@@ -7245,59 +7402,105 @@ export async function captureTimemarkPhoto(): Promise<void> {
     const d = getTimemarkStampData();
     if (!timemarkPhotoCode) timemarkPhotoCode = generateTimemarkPhotoCode();
 
-    // Draw Top-Left Floating Satellite Mini-Map Inset (if Map enabled)
+    // Draw Top-Left Floating Satellite Mini-Map Inset (matching Timemark reference)
     const mapImg = $("timemarkMiniMapImg") as HTMLImageElement | null;
     if (tmCfg.showMap && timemarkCurrentCoords && mapImg && mapImg.complete && mapImg.naturalWidth > 0) {
-      const mapSize = Math.round(outW * 0.21);
-      const mx = Math.round(outW * 0.03);
-      const my = Math.round(outW * 0.03);
+      const mapSize = Math.round(outW * 0.28);
+      const mx = Math.round(outW * 0.022);
+      const my = Math.round(outW * 0.022);
       ctx.save();
-      drawRoundedRectPath(ctx, mx, my, mapSize, mapSize, Math.round(16 * ui));
-      ctx.clip();
-      ctx.drawImage(mapImg, mx, my, mapSize, mapSize);
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 12 * ui;
+      drawRoundedRectPath(ctx, mx, my, mapSize, mapSize, Math.round(14 * ui));
+      ctx.fillStyle = "#1e293b";
+      ctx.fill();
       ctx.restore();
 
-      ctx.strokeStyle = "rgba(255,255,255,0.94)";
-      ctx.lineWidth = Math.max(2, Math.round(4 * ui));
-      drawRoundedRectPath(ctx, mx, my, mapSize, mapSize, Math.round(16 * ui));
-      ctx.stroke();
+      ctx.save();
+      drawRoundedRectPath(ctx, mx, my, mapSize, mapSize, Math.round(14 * ui));
+      ctx.clip();
+      ctx.drawImage(mapImg, mx, my, mapSize, mapSize);
 
+      // Green translucent directional cone beam from GPS center
       const cx = mx + mapSize / 2;
       const cy = my + mapSize / 2;
-      ctx.fillStyle = "#ef4444";
+      const hdgRaw = timemarkCurrentCoords.heading;
+      const hdgDeg = hdgRaw !== null && hdgRaw !== undefined && Number.isFinite(hdgRaw) ? hdgRaw : 210;
+      const centerAngle = ((hdgDeg - 90) * Math.PI) / 180;
+      const halfSpread = (27 * Math.PI) / 180;
+      const beamLen = mapSize * 0.44;
+      const coneGrad = ctx.createRadialGradient(cx, cy, 4 * ui, cx, cy, beamLen);
+      coneGrad.addColorStop(0, "rgba(34, 197, 94, 0.72)");
+      coneGrad.addColorStop(1, "rgba(34, 197, 94, 0.06)");
+      ctx.fillStyle = coneGrad;
       ctx.beginPath();
-      ctx.arc(cx, cy - 8 * ui, 9 * ui, 0, Math.PI * 2);
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, beamLen, centerAngle - halfSpread, centerAngle + halfSpread);
+      ctx.closePath();
       ctx.fill();
+
+      // Blue GPS dot with crisp white rim
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.55)";
+      ctx.shadowBlur = 6 * ui;
+      ctx.fillStyle = "#1a73e8";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10.5 * ui, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = Math.max(2, 3.2 * ui);
       ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = Math.max(1.5, 2.5 * ui);
       ctx.stroke();
+      ctx.restore();
+
+      // Crisp Google watermark at bottom-left of mini-map
+      ctx.save();
+      ctx.font = `800 ${Math.round(23 * ui)}px Inter, Arial, sans-serif`;
+      ctx.lineWidth = Math.max(2, 3.5 * ui);
+      ctx.strokeStyle = "rgba(0,0,0,0.88)";
+      ctx.strokeText("Google", mx + 10 * ui, my + mapSize - 10 * ui);
       ctx.fillStyle = "#ffffff";
-      ctx.font = `800 ${Math.round(18 * ui)}px Inter, Arial, sans-serif`;
-      ctx.fillText("Google", mx + 8 * ui, my + mapSize - 8 * ui);
+      ctx.fillText("Google", mx + 10 * ui, my + mapSize - 10 * ui);
+      ctx.restore();
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,255,255,0.96)";
+      ctx.lineWidth = Math.max(2, Math.round(3.5 * ui));
+      drawRoundedRectPath(ctx, mx, my, mapSize, mapSize, Math.round(14 * ui));
+      ctx.stroke();
+      ctx.restore();
     }
 
-    // Top-right crisp resolution & verified shield tag
-    ctx.save();
-    const tagTxt = `${spec.label} · EESI VERIFIED`;
-    ctx.font = `800 ${Math.round(16 * ui)}px Inter, Arial, sans-serif`;
-    const tagW = ctx.measureText(tagTxt).width + 24 * ui;
-    const tagH = 30 * ui;
-    const tagX = outW - tagW - Math.round(outW * 0.03);
-    const tagY = Math.round(outW * 0.03);
-    ctx.fillStyle = "rgba(9,16,32,0.72)";
-    drawRoundedRectPath(ctx, tagX, tagY, tagW, tagH, tagH / 2);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.32)";
-    ctx.lineWidth = Math.max(1, 1.5 * ui);
-    ctx.stroke();
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillText(tagTxt, tagX + 12 * ui, tagY + 20 * ui);
-    ctx.restore();
+    const drawShieldCheckIcon = (cx: number, cy: number, size: number, strokeCol: string) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      const s = size / 24;
+      ctx.scale(s, s);
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(12, 2.5);
+      ctx.lineTo(4.5, 5.6);
+      ctx.lineTo(4.5, 11.2);
+      ctx.bezierCurveTo(4.5, 16.3, 7.7, 20.6, 12, 22);
+      ctx.bezierCurveTo(16.3, 20.6, 19.5, 16.3, 19.5, 11.2);
+      ctx.lineTo(19.5, 5.6);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(8.8, 12.1);
+      ctx.lineTo(11, 14.3);
+      ctx.lineTo(15.4, 9.8);
+      ctx.stroke();
+      ctx.restore();
+    };
 
-    const pad = Math.round(outW * 0.032);
-    const maxTextW = Math.round(outW * 0.84);
+    const pad = Math.round(outW * 0.022);
+    const maxTextW = Math.round(outW * 0.72);
     const addressFull = d.selectedSite && !d.addressDisplay.toLowerCase().includes(d.selectedSite.toLowerCase())
-      ? `${d.selectedSite} · ${d.addressDisplay}`
+      ? `${d.selectedSite}, ${d.addressDisplay}`
       : d.addressDisplay;
 
     const wrapLines = (text: string, font: string, maxW: number): string[] => {
@@ -7318,21 +7521,33 @@ export async function captureTimemarkPhoto(): Promise<void> {
       return lines;
     };
 
-    const detailFont = `600 ${Math.round(22 * ui)}px Inter, Arial, sans-serif`;
-    const detailLines: string[] = [];
-    if (tmCfg.showTime || tmCfg.templateId === "clock_in") detailLines.push(d.dateDisplay);
-    if (tmCfg.showAddress) detailLines.push(...wrapLines(`${addressFull}${d.unit ? ` · ${d.unit}` : ""}`, detailFont, maxTextW));
-    if (tmCfg.showCoordinate) detailLines.push(`Coord: ${d.coordDisplay}`);
-    if (tmCfg.showWeather) detailLines.push(`Weather: ${d.weatherElText}`);
-    if (tmCfg.showAltitude) detailLines.push(`Altitude: ${d.altText}`);
-    if (tmCfg.showCompass) detailLines.push(`Compass: ${d.compassText}`);
-    if (tmCfg.showNotes && tmCfg.notesText.trim()) detailLines.push(...wrapLines(`Note: ${tmCfg.notesText.trim()}`, detailFont, maxTextW));
-    if (runtime.timeLogMode === "time_in" && timemarkProximityAlert) {
-      detailLines.push(`⚠️ ~${timemarkProximityAlert.distanceLabel} FROM ${timemarkProximityAlert.siteName.toUpperCase()}`);
+    const detailFont = `500 ${Math.round(24 * ui)}px Inter, Arial, sans-serif`;
+    const dateFont = `800 ${Math.round(27 * ui)}px Inter, Arial, sans-serif`;
+    const accentLines: Array<{ text: string; isDate?: boolean; isWarn?: boolean }> = [];
+    if (tmCfg.showTime || tmCfg.templateId === "clock_in") accentLines.push({ text: d.dateDisplay, isDate: true });
+    if (tmCfg.showAddress) {
+      wrapLines(`${addressFull}${d.unit ? `, ${d.unit}` : ""}`, detailFont, maxTextW).forEach(line =>
+        accentLines.push({ text: line })
+      );
     }
+    if (tmCfg.showCoordinate) accentLines.push({ text: `Coord: ${d.coordDisplay}` });
+    if (tmCfg.showWeather) accentLines.push({ text: `Weather: ${d.weatherElText}` });
+    if (tmCfg.showAltitude) accentLines.push({ text: `Altitude: ${d.altText}` });
+    if (tmCfg.showCompass) accentLines.push({ text: `Compass: ${d.compassText}` });
+    if (tmCfg.showNotes && tmCfg.notesText.trim()) {
+      wrapLines(`Note: ${tmCfg.notesText.trim()}`, detailFont, maxTextW).forEach(line => accentLines.push({ text: line }));
+    }
+    if (runtime.timeLogMode === "time_in" && timemarkProximityAlert) {
+      accentLines.push({
+        text: `⚠️ ~${timemarkProximityAlert.distanceLabel} FROM ${timemarkProximityAlert.siteName.toUpperCase()}`,
+        isWarn: true,
+      });
+    }
+
+    const detailLines: string[] = accentLines.map(l => l.text);
     if (tmCfg.showPhotoCode) detailLines.push(`✓ Photo Code: ${timemarkPhotoCode}`);
 
-    const lineHeight = Math.round(29 * ui);
+    const lineHeight = Math.round(31 * ui);
     const styledNoteH = tmCfg.showStyledNote && tmCfg.styledNoteText.trim() ? Math.round(38 * ui) : 0;
 
     if (tmCfg.templateId === "work_report" || tmCfg.templateId === "service") {
@@ -7476,9 +7691,15 @@ export async function captureTimemarkPhoto(): Promise<void> {
       });
       ctx.restore();
     } else {
-      // Default "clock_in" & "photo_code" matching the exact video stamp
-      const barH = tmCfg.showTitle || tmCfg.showTime || tmCfg.showLogo ? Math.round(62 * ui) : 0;
-      const totalBlockH = styledNoteH + barH + (detailLines.length * lineHeight) + Math.round(18 * ui);
+      // Default "clock_in" & "photo_code" matching the exact Timemark reference photo
+      const showCustomBadge = tmCfg.showTitle && Boolean(tmCfg.customTitle.trim());
+      const barH = showCustomBadge || tmCfg.showTime || tmCfg.showLogo ? Math.round(76 * ui) : 0;
+      const barGap = barH > 0 && accentLines.length > 0 ? Math.round(16 * ui) : 0;
+      const accentLineStep = Math.round(32 * ui);
+      const dateGap = accentLines.some(l => l.isDate) && accentLines.length > 1 ? Math.round(8 * ui) : 0;
+      const accentBlockH = accentLines.length > 0 ? accentLines.length * accentLineStep + dateGap : 0;
+      const codeRowH = tmCfg.showPhotoCode ? Math.round(38 * ui) : 0;
+      const totalBlockH = styledNoteH + barH + barGap + accentBlockH + codeRowH;
       let curY = outH - totalBlockH - pad;
 
       if (styledNoteH) {
@@ -7497,54 +7718,146 @@ export async function captureTimemarkPhoto(): Promise<void> {
       }
 
       if (barH > 0) {
-        ctx.font = `900 ${Math.round(36 * ui)}px Inter, Arial, sans-serif`;
-        const clockW = tmCfg.showTime ? ctx.measureText(d.timeShort).width + 18 * ui : 0;
-        ctx.font = `900 ${Math.round(20 * ui)}px Inter, Arial, sans-serif`;
-        const badgeTextW = tmCfg.showTitle ? ctx.measureText(d.titleText).width + 24 * ui : 0;
-        const logoW = tmCfg.showLogo ? 82 * ui : 0;
-        const pillW = Math.min(maxTextW, 14 * ui + badgeTextW + clockW + logoW + 16 * ui);
+        const digitsFont = `800 ${Math.round(54 * ui)}px Inter, Arial, sans-serif`;
+        const ampmFont = `800 ${Math.round(17 * ui)}px Inter, Arial, sans-serif`;
+        const badgeFont = `900 ${Math.round(19 * ui)}px Inter, Arial, sans-serif`;
+
+        ctx.font = digitsFont;
+        const digitsW = tmCfg.showTime ? ctx.measureText(d.timeDigits).width : 0;
+        ctx.font = ampmFont;
+        const ampmW = tmCfg.showTime ? ctx.measureText(d.timeAmPm).width + 5 * ui : 0;
+        const clockTotalW = tmCfg.showTime ? digitsW + ampmW + 18 * ui : 0;
+
+        ctx.font = badgeFont;
+        const badgeTextW = showCustomBadge ? ctx.measureText(d.titleText).width + 22 * ui : 0;
+        const badgeGap = showCustomBadge ? 12 * ui : 0;
+        const logoW = tmCfg.showLogo ? 126 * ui : 0;
+        const logoH = 68 * ui;
+        const pillPadX = 18 * ui;
+        const pillW = Math.min(maxTextW, pillPadX + badgeTextW + badgeGap + clockTotalW + logoW + 14 * ui);
 
         ctx.save();
-        ctx.shadowColor = "rgba(0,0,0,0.45)";
+        ctx.shadowColor = "rgba(0,0,0,0.38)";
         ctx.shadowBlur = 12 * ui;
-        ctx.fillStyle = "rgba(255,255,255,0.95)";
-        drawRoundedRectPath(ctx, pad, curY, pillW, Math.round(52 * ui), Math.round(12 * ui));
+        ctx.fillStyle = "rgba(255,255,255,0.96)";
+        drawRoundedRectPath(ctx, pad, curY, pillW, barH, Math.round(13 * ui));
         ctx.fill();
         ctx.restore();
 
-        let innerX = pad + 6 * ui;
-        if (tmCfg.showTitle) {
-          ctx.fillStyle = tmCfg.accentColor || "#fbbf24";
-          drawRoundedRectPath(ctx, innerX, curY + 6 * ui, badgeTextW, Math.round(40 * ui), Math.round(8 * ui));
+        // Subtle diagonal security weave inside white card matching Timemark pill
+        ctx.save();
+        drawRoundedRectPath(ctx, pad, curY, pillW, barH, Math.round(13 * ui));
+        ctx.clip();
+        ctx.strokeStyle = "rgba(15, 55, 110, 0.04)";
+        ctx.lineWidth = Math.max(1, 2 * ui);
+        for (let sxOff = -barH; sxOff < pillW + barH; sxOff += 8 * ui) {
+          ctx.beginPath();
+          ctx.moveTo(pad + sxOff, curY + barH);
+          ctx.lineTo(pad + sxOff + barH, curY);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        let innerX = pad + pillPadX;
+        if (showCustomBadge) {
+          ctx.fillStyle = tmCfg.accentColor || "#facc15";
+          drawRoundedRectPath(ctx, innerX, curY + (barH - 36 * ui) / 2, badgeTextW, Math.round(36 * ui), Math.round(8 * ui));
           ctx.fill();
           ctx.fillStyle = "#111827";
-          ctx.font = `900 ${Math.round(20 * ui)}px Inter, Arial, sans-serif`;
-          ctx.fillText(d.titleText, innerX + 12 * ui, curY + 33 * ui);
-          innerX += badgeTextW + 12 * ui;
+          ctx.font = badgeFont;
+          ctx.fillText(d.titleText, innerX + 11 * ui, curY + barH / 2 + 7 * ui);
+          innerX += badgeTextW + badgeGap;
         }
         if (tmCfg.showTime) {
-          ctx.fillStyle = "#0f172a";
-          ctx.font = `900 ${Math.round(34 * ui)}px Inter, Arial, sans-serif`;
-          ctx.fillText(d.timeShort, innerX, curY + 38 * ui);
-          innerX += clockW;
+          ctx.fillStyle = "#0f376e";
+          ctx.font = digitsFont;
+          const baseY = curY + Math.round(57 * ui);
+          ctx.fillText(d.timeDigits, innerX, baseY);
+          ctx.font = ampmFont;
+          ctx.fillText(d.timeAmPm, innerX + digitsW + 4 * ui, curY + Math.round(30 * ui));
+          innerX += clockTotalW;
         }
         if (tmCfg.showLogo) {
-          drawEesiLogoVector(ctx, innerX, curY + 7 * ui, 72 * ui, 38 * ui);
+          drawEesiLogoVector(ctx, innerX, curY + (barH - logoH) / 2, logoW, logoH);
         }
-        curY += barH;
+        curY += barH + barGap;
       }
 
+      if (accentLines.length > 0) {
+        const barW = Math.max(3, Math.round(5 * ui));
+        ctx.save();
+        ctx.fillStyle = tmCfg.accentColor || "#facc15";
+        drawRoundedRectPath(ctx, pad, curY + 2 * ui, barW, accentBlockH - 6 * ui, barW / 2);
+        ctx.fill();
+
+        ctx.shadowColor = "rgba(0,0,0,0.92)";
+        ctx.shadowBlur = 6 * ui;
+        ctx.shadowOffsetY = 1.5 * ui;
+        let lineY = curY;
+        accentLines.forEach(item => {
+          ctx.fillStyle = item.isWarn ? "#fecaca" : "#ffffff";
+          ctx.font = item.isDate ? dateFont : detailFont;
+          ctx.fillText(item.text, pad + barW + 14 * ui, lineY + 23 * ui);
+          lineY += accentLineStep + (item.isDate ? dateGap : 0);
+        });
+        ctx.restore();
+        curY += accentBlockH;
+      }
+
+      if (tmCfg.showPhotoCode) {
+        const codeTop = curY + Math.round(14 * ui);
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.9)";
+        ctx.shadowBlur = 5 * ui;
+        const iconSize = Math.round(24 * ui);
+        drawShieldCheckIcon(pad, codeTop + 1 * ui, iconSize, "rgba(255,255,255,0.78)");
+        const labelTxt = "Photo Code: ";
+        ctx.font = `500 ${Math.round(21 * ui)}px Inter, Arial, sans-serif`;
+        ctx.fillStyle = "rgba(255,255,255,0.74)";
+        const labelX = pad + iconSize + 8 * ui;
+        ctx.fillText(labelTxt, labelX, codeTop + 19 * ui);
+        const labelW = ctx.measureText(labelTxt).width;
+        ctx.font = `700 ${Math.round(21 * ui)}px Inter, Arial, sans-serif`;
+        ctx.fillStyle = "rgba(255,255,255,0.90)";
+        ctx.fillText(timemarkPhotoCode, labelX + labelW, codeTop + 19 * ui);
+        ctx.restore();
+      }
+    }
+
+    // Mid-Right Vertical Edge Stamp: [Shield] <PHOTO_CODE>   Timemark Verified
+    if (tmCfg.showPhotoCode) {
       ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.94)";
-      ctx.shadowBlur = 7 * ui;
+      ctx.translate(outW - Math.round(16 * ui), Math.round(outH * 0.44));
+      ctx.rotate(-Math.PI / 2);
+      ctx.shadowColor = "rgba(0,0,0,0.9)";
+      ctx.shadowBlur = 5 * ui;
+      const edgeIconSize = Math.round(18 * ui);
+      drawShieldCheckIcon(0, -edgeIconSize + 3 * ui, edgeIconSize, "rgba(255,255,255,0.88)");
+      ctx.fillStyle = "rgba(255,255,255,0.90)";
+      ctx.font = `600 ${Math.round(17 * ui)}px Inter, Arial, sans-serif`;
+      ctx.fillText(`${timemarkPhotoCode}   Timemark Verified`, edgeIconSize + 7 * ui, 0);
+      ctx.restore();
+    }
+
+    // Bottom-Right Watermark: "Photo by" / "Time" (yellow) + "mark" (white)
+    {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.92)";
+      ctx.shadowBlur = 6 * ui;
       ctx.shadowOffsetY = 1.5 * ui;
-      detailLines.forEach((line, i) => {
-        const isCode = line.startsWith("✓ Photo Code:");
-        const isWarn = line.startsWith("⚠️");
-        ctx.fillStyle = isWarn ? "#fecaca" : (isCode ? "#bae6fd" : "#ffffff");
-        ctx.font = isCode || isWarn ? `700 ${Math.round(21 * ui)}px Inter, Arial, sans-serif` : detailFont;
-        ctx.fillText(line, pad, curY + 22 * ui + i * lineHeight);
-      });
+      const rightX = outW - pad;
+      const bottomY = outH - Math.round(outW * 0.022);
+      ctx.textAlign = "right";
+      ctx.font = `600 ${Math.round(17 * ui)}px Inter, Arial, sans-serif`;
+      ctx.fillStyle = "rgba(255,255,255,0.86)";
+      ctx.fillText("Photo by", rightX, bottomY - Math.round(31 * ui));
+
+      ctx.font = `900 ${Math.round(29 * ui)}px Inter, Arial, sans-serif`;
+      const markW = ctx.measureText("mark").width;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("mark", rightX, bottomY);
+      ctx.fillStyle = "#facc15";
+      ctx.fillText("Time", rightX - markW, bottomY);
       ctx.restore();
     }
 
@@ -7852,26 +8165,6 @@ function fmtHoursShort(n: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/\.?0+$/, "");
 }
 
-function computeNightDiffMinutes(timeIn: string, timeOut: string): number {
-  const inMin = parseTimeToMinutes(timeIn);
-  const outMinRaw = parseTimeToMinutes(timeOut);
-  if (inMin === null || outMinRaw === null) return 0;
-  let outMin = outMinRaw;
-  if (outMin <= inMin) outMin += 1440;
-  const windows: Array<[number, number]> = [
-    [0, 360],       // 12:00 AM - 6:00 AM
-    [1320, 1800],   // 10:00 PM - 6:00 AM next day
-    [2760, 3240],   // wrap safety
-  ];
-  let total = 0;
-  windows.forEach(([ws, we]) => {
-    const s = Math.max(inMin, ws);
-    const e = Math.min(outMin, we);
-    if (e > s) total += e - s;
-  });
-  return total;
-}
-
 function getPayrollTargetYearMonth(): { y: number; m: number } {
   const picked = val("payMonthPicker").trim();
   const match = picked.match(/^(\d{4})-(\d{2})$/);
@@ -7941,6 +8234,77 @@ export function openPayrollPage(): void {
   syncPayrollFromDtr(false);
 }
 
+export function renderPayrollCycles(): void {
+  const gridEl = $("payrollCyclesGrid");
+  const empBadge = $("payrollCyclesEmpBadge");
+  if (!gridEl) return;
+
+  const uid = val("payEmployee") || String(state.userId || "");
+  const { y, m } = getPayrollTargetYearMonth();
+  const ym = `${y}-${String(m).padStart(2, "0")}`;
+  const basicRef = numVal("payBasicPay") || Number((state.payslips || []).find(p => String(p.user_id) === String(uid) && Number(p.basic_pay) > 0)?.basic_pay || 0);
+  if (empBadge) {
+    empBadge.textContent = `${profileName(uid) || "Employee"} · ${ym}`;
+  }
+
+  const cycles = computeAutoPayrollCycles(ym, state.dtrs || [], uid, state.payslips || [], basicRef);
+  const currentWin = resolvePayrollDtrWindow(val("payStartDate"), val("payEndDate"), val("payPeriodPreset"));
+
+  gridEl.innerHTML = cycles
+    .map(c => {
+      const isSelected = currentWin.dtrStart === c.dtrStart && currentWin.dtrEnd === c.dtrEnd;
+      const savedTag = c.savedPayslipId
+        ? `<span class="badge" style="background:rgba(34,197,94,.16);color:#4ade80;border-color:rgba(34,197,94,.4);">✓ Saved</span>`
+        : `<span class="badge">${c.workedDays} day(s)</span>`;
+      const estPayRow = basicRef > 0 && (c.estimatedOtPay > 0 || c.estimatedNightPay > 0)
+        ? `<div class="muted" style="font-size:11.5px;">Est. OT Pay: <b>₱${esc(fmtAccountingAmt(c.estimatedOtPay, false))}</b>${c.estimatedNightPay > 0 ? ` · ND Pay: <b>₱${esc(fmtAccountingAmt(c.estimatedNightPay, false))}</b>` : ""}</div>`
+        : "";
+      return (
+        `<div class="payroll-cycle-box${isSelected ? " is-active" : ""}">` +
+          `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">` +
+            `<b style="font-size:14px;">${c.cycle === "15th" ? "🗓️ 15th Payout" : "🗓️ 30th Payout"}</b>` +
+            savedTag +
+          `</div>` +
+          `<div class="muted" style="font-size:12px;">Pay Period: <b>${esc(fmtPayslipDateDisplay(c.periodStart))}</b> to <b>${esc(fmtPayslipDateDisplay(c.periodEnd))}</b></div>` +
+          `<div class="muted" style="font-size:12px;">${esc(c.payoutLabel)}: <b>${esc(fmtPayslipDateDisplay(c.dtrStart))}</b> – <b>${esc(fmtPayslipDateDisplay(c.dtrEnd))}</b></div>` +
+          `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-size:12px;margin-top:2px;">` +
+            `<div>Reg (9h): <b>${c.regularHours}h</b></div>` +
+            `<div>Final OT: <b>${c.finalOtHours}h</b></div>` +
+            `<div>Lacking: <b>${c.lackingHours}h</b></div>` +
+            `<div>Night Diff: <b>${c.nightDiffHours}h</b></div>` +
+          `</div>` +
+          estPayRow +
+          `<div class="inline-actions" style="margin-top:4px;gap:5px;">` +
+            `<button class="btn small-btn" type="button" onclick="selectPayrollQuickCycle('${c.cycle}')">⚡ Load Cycle</button>` +
+            `<button class="gray small-btn" type="button" onclick="quickExportPayrollCycle('${c.cycle}','pdf')">📑 PDF</button>` +
+            `<button class="gray small-btn" type="button" onclick="quickExportPayrollCycle('${c.cycle}','jpeg')">📷 JPEG</button>` +
+            `<button class="gray small-btn" type="button" onclick="quickExportPayrollCycle('${c.cycle}','xlsx')">📊 Excel</button>` +
+          `</div>` +
+        `</div>`
+      );
+    })
+    .join("");
+}
+
+export async function quickExportPayrollCycle(cycle: "15th" | "30th", format: "pdf" | "jpeg" | "xlsx"): Promise<void> {
+  selectPayrollQuickCycle(cycle);
+  if (!numVal("payBasicPay")) {
+    const uid = val("payEmployee") || String(state.userId || "");
+    const lastSaved = (state.payslips || []).find(p => String(p.user_id) === String(uid) && Number(p.basic_pay) > 0);
+    if (lastSaved) {
+      setVal("payBasicPay", String(lastSaved.basic_pay));
+      syncPayrollFromDtr(false);
+    }
+  }
+  if (format === "pdf") {
+    await downloadPayslipPdf();
+  } else if (format === "jpeg") {
+    await downloadPayslipJpeg();
+  } else {
+    exportPayslipXlsxAction();
+  }
+}
+
 export function renderPayroll(): void {
   const empSel = $("payEmployee") as HTMLSelectElement | null;
   if (empSel) {
@@ -7964,18 +8328,27 @@ export function renderPayroll(): void {
     const endDate = val("payEndDate");
     const ym = /^\d{4}-\d{2}/.test(endDate)
       ? endDate.slice(0, 7)
-      : (() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}`; })();
+      : (() => {
+          const n = new Date();
+          if (n.getDate() >= 26) {
+            const nextM = n.getMonth() === 11 ? 1 : n.getMonth() + 2;
+            const nextY = n.getMonth() === 11 ? n.getFullYear() + 1 : n.getFullYear();
+            return `${nextY}-${String(nextM).padStart(2, "0")}`;
+          }
+          return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}`;
+        })();
     setVal("payMonthPicker", ym);
   }
 
   if (!val("payStartDate") || !val("payEndDate")) {
     const day = new Date().getDate();
-    const preset = day <= 15 ? "1-15" : "16-end";
+    const preset = day <= 10 || day >= 26 ? "1-15" : "16-end";
     setVal("payPeriodPreset", preset);
     applyPayPeriodPreset(preset);
   }
 
   updatePayQuickCycleButtons(val("payStartDate"), val("payEndDate"), val("payPeriodPreset"));
+  renderPayrollCycles();
   updatePayslipPreview();
   renderSavedPayslipsList();
 }
@@ -8000,7 +8373,7 @@ export function syncPayrollFromDtr(showToast = true): void {
     return wd >= win.dtrStart && wd <= win.dtrEnd;
   });
 
-  const dayBuckets = new Map<string, { firstIn: string | null; lastOut: string | null; mins: number; nsRepair: boolean; nightMins: number }>();
+  const dayBuckets = new Map<string, { firstIn: string | null; lastOut: string | null; mins: number; nsRepair: boolean; otRequested: boolean; nightMins: number }>();
   let nightMins = 0;
   rows.forEach(d => {
     const day = String(d.work_date || "");
@@ -8008,13 +8381,15 @@ export function syncPayrollFromDtr(showToast = true): void {
     const ruleOpts = { workDate: day, nightshiftRepair: meta.nightshiftRepair };
     const cappedOut = capDtrTimeOut(d.time_in, d.time_out, ruleOpts);
     const mins = calculateDtrMinutes(d.time_in, cappedOut, null, ruleOpts);
-    const ndMins = computeNightDiffMinutes(d.time_in, cappedOut);
-    const bucket = dayBuckets.get(day) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false, nightMins: 0 };
+    const ndMins = computeNightDiffMinutesForShift(d.time_in, cappedOut);
+    const rowOtReq = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
+    const bucket = dayBuckets.get(day) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false, otRequested: false, nightMins: 0 };
     if (!bucket.firstIn && d.time_in) bucket.firstIn = d.time_in;
     if (cappedOut && cappedOut !== d.time_in) bucket.lastOut = cappedOut;
     bucket.mins += mins;
     bucket.nightMins += ndMins;
     if (meta.nightshiftRepair) bucket.nsRepair = true;
+    if (rowOtReq) bucket.otRequested = true;
     dayBuckets.set(day, bucket);
     nightMins += ndMins;
   });
@@ -8031,19 +8406,20 @@ export function syncPayrollFromDtr(showToast = true): void {
       const bd = calculateShiftBreakdown(b.firstIn, b.lastOut, b.mins, {
         workDate: day,
         nightshiftRepair: b.nsRepair,
+        otRequested: b.otRequested,
       });
       regMins += bd.regularMins;
       grossDayOtMins += bd.finalOtMins;
       const isClosedDay = Boolean(b.lastOut) || day < todayStr;
       if (b.mins > 0 && isClosedDay) {
-        uncoveredLackingMins += Math.max(0, bd.standardMins - bd.workedMins);
+        uncoveredLackingMins += bd.uncoveredLackingMins;
       }
       const inOut = [b.firstIn ? fmtTime12h(b.firstIn) : "—", b.lastOut ? fmtTime12h(b.lastOut) : "On Duty"].join(" – ");
       const flags = [isSundayDate(day) ? "Sun" : "", b.nsRepair ? "Night/Ops" : ""].filter(Boolean).join(" · ");
       dailyBreakdownRows.push(
         `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed rgba(148,163,184,.2);flex-wrap:wrap;">` +
           `<span><b>${esc(fmtDay(day))}</b>${flags ? ` <small class="muted">(${esc(flags)})</small>` : ""} · ${esc(inOut)}</span>` +
-          `<span>Reg: <b>${round2(bd.regularMins / 60)}h</b> · OT: <b>${round2(bd.finalOtMins / 60)}h</b>${b.nightMins ? ` · ND: <b>${round2(b.nightMins / 60)}h</b>` : ""}</span>` +
+          `<span>Reg: <b>${round2(bd.regularMins / 60)}h</b> · OT: <b>${round2(bd.finalOtMins / 60)}h</b>${bd.lackingMins ? ` · Lacking: <b>${round2(bd.lackingMins / 60)}h</b>` : ""}${b.nightMins ? ` · ND: <b>${round2(b.nightMins / 60)}h</b>` : ""}</span>` +
         `</div>`
       );
     });
@@ -8092,6 +8468,7 @@ export function syncPayrollFromDtr(showToast = true): void {
     }
   }
 
+  renderPayrollCycles();
   updatePayslipPreview();
   if (showToast) toast(rows.length ? `Synced ${rows.length} DTR entry(ies) from ${fmtPayslipDateDisplay(win.dtrStart)}–${fmtPayslipDateDisplay(win.dtrEnd)}` : "No DTR logs in this cutoff — manual values kept");
 }
@@ -8227,6 +8604,7 @@ export function resetPayrollInputs(): void {
   const btn = $("savePayslipBtn");
   if (btn) btn.textContent = "💾 Save Payslip";
   updatePayslipPreview();
+  renderPayrollCycles();
   toast("Cleared payslip values");
 }
 
@@ -8486,6 +8864,805 @@ export async function downloadPayslipPdf(): Promise<void> {
 
 export function exportPayslipXlsxAction(): void {
   exportPayslipXlsx(readPayslipDraft());
+}
+
+/* ==================== TRAVEL: CHEAPEST FLIGHTS & SHIP BOOKING ==================== */
+interface PhAirport {
+  code: string;
+  city: string;
+  airport: string;
+  region: "Luzon" | "Visayas" | "Mindanao";
+  lat: number;
+  lng: number;
+}
+
+const PH_AIRPORTS: PhAirport[] = [
+  { code: "MNL", city: "Manila", airport: "NAIA Terminals 1–4", region: "Luzon", lat: 14.5086, lng: 121.0194 },
+  { code: "CRK", city: "Clark / Pampanga", airport: "Clark International (CRK)", region: "Luzon", lat: 15.1859, lng: 120.5603 },
+  { code: "CEB", city: "Cebu", airport: "Mactan-Cebu Int'l (CEB)", region: "Visayas", lat: 10.3075, lng: 123.9794 },
+  { code: "DVO", city: "Davao", airport: "Francisco Bangoy Int'l (DVO)", region: "Mindanao", lat: 7.1255, lng: 125.6458 },
+  { code: "ILO", city: "Iloilo", airport: "Iloilo Int'l (ILO)", region: "Visayas", lat: 10.833, lng: 122.4934 },
+  { code: "BCD", city: "Bacolod", airport: "Bacolod-Silay (BCD)", region: "Visayas", lat: 10.7764, lng: 123.0147 },
+  { code: "TAG", city: "Bohol / Panglao", airport: "Bohol-Panglao Int'l (TAG)", region: "Visayas", lat: 9.5762, lng: 123.7768 },
+  { code: "TAC", city: "Tacloban", airport: "D.Z. Romualdez (TAC)", region: "Visayas", lat: 11.2276, lng: 125.0278 },
+  { code: "CGY", city: "Cagayan de Oro", airport: "Laguindingan (CGY)", region: "Mindanao", lat: 8.6122, lng: 124.4565 },
+  { code: "GES", city: "General Santos", airport: "GenSan Int'l (GES)", region: "Mindanao", lat: 6.058, lng: 125.0961 },
+  { code: "ZAM", city: "Zamboanga", airport: "Zamboanga Int'l (ZAM)", region: "Mindanao", lat: 6.9224, lng: 122.0596 },
+  { code: "PPS", city: "Puerto Princesa", airport: "Puerto Princesa Int'l (PPS)", region: "Luzon", lat: 9.7421, lng: 118.7589 },
+  { code: "MPH", city: "Caticlan / Boracay", airport: "Godofredo P. Ramos (MPH)", region: "Visayas", lat: 11.9245, lng: 121.9539 },
+  { code: "DRP", city: "Legazpi / Bicol", airport: "Bicol Int'l (DRP)", region: "Luzon", lat: 13.1128, lng: 123.6795 },
+  { code: "DGT", city: "Dumaguete", airport: "Sibulan Airport (DGT)", region: "Visayas", lat: 9.3338, lng: 123.3005 },
+  { code: "LAO", city: "Laoag", airport: "Laoag Int'l (LAO)", region: "Luzon", lat: 18.1781, lng: 120.5315 },
+];
+
+interface PhPort {
+  code: string;
+  name: string;
+  city: string;
+  region: "Luzon" | "Visayas" | "Mindanao";
+  lat: number;
+  lng: number;
+}
+
+const PH_PORTS: PhPort[] = [
+  { code: "CEB", name: "Cebu Port (Pier 1 / Pier 3 / Pier 4)", city: "Cebu City", region: "Visayas", lat: 10.2932, lng: 123.9082 },
+  { code: "MNL", name: "Manila North Harbor (Pier 4)", city: "Manila", region: "Luzon", lat: 14.614, lng: 120.9585 },
+  { code: "BTG", name: "Batangas Port Terminal", city: "Batangas", region: "Luzon", lat: 13.7547, lng: 121.0454 },
+  { code: "CAL", name: "Calapan Port", city: "Oriental Mindoro", region: "Luzon", lat: 13.4282, lng: 121.1932 },
+  { code: "TAG", name: "Tagbilaran Port", city: "Bohol", region: "Visayas", lat: 9.6494, lng: 123.8473 },
+  { code: "ILO", name: "Iloilo River Wharf / Fastcraft", city: "Iloilo", region: "Visayas", lat: 10.6929, lng: 122.5784 },
+  { code: "BCD", name: "BREDCO Port", city: "Bacolod", region: "Visayas", lat: 10.6716, lng: 122.9369 },
+  { code: "DGT", name: "Dumaguete Port", city: "Negros Oriental", region: "Visayas", lat: 9.3106, lng: 123.3119 },
+  { code: "ORM", name: "Ormoc Port", city: "Leyte", region: "Visayas", lat: 11.0033, lng: 124.6056 },
+  { code: "CGY", name: "Macabalan Port", city: "Cagayan de Oro", region: "Mindanao", lat: 8.4995, lng: 124.6596 },
+  { code: "BXU", name: "Nasipit Port", city: "Butuan / Agusan del Norte", region: "Mindanao", lat: 8.9838, lng: 125.3357 },
+  { code: "SUR", name: "Surigao Port", city: "Surigao del Norte", region: "Mindanao", lat: 9.7824, lng: 125.499 },
+  { code: "ZAM", name: "Zamboanga Port", city: "Zamboanga City", region: "Mindanao", lat: 6.9039, lng: 122.0751 },
+  { code: "DVO", name: "Sasa Wharf / Davao Port", city: "Davao City", region: "Mindanao", lat: 7.1197, lng: 125.6615 },
+];
+
+interface TravelRouteOption {
+  id: string;
+  mode: "flight" | "ship";
+  provider: string;
+  providerBadge: string;
+  routeLabel: string;
+  originCode: string;
+  destCode: string;
+  originLabel: string;
+  destLabel: string;
+  travelDate: string;
+  departTime24: string;
+  arriveTime24: string;
+  departTime12: string;
+  arriveTime12: string;
+  durationLabel: string;
+  stopsLabel: string;
+  cabinOrFareType: string;
+  estimatedFarePhp: number;
+  isCheapest?: boolean;
+  bookingUrl: string;
+  secondaryUrl?: string;
+  secondaryLabel?: string;
+}
+
+let currentTravelSearchResults: TravelRouteOption[] = [];
+
+function kmBetweenCoords(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLng = (lng2 - lng1) * rad;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function addMinutesToTime24(time24: string, addMins: number): { time24: string; nextDay: boolean } {
+  const [h, m] = time24.split(":").map(Number);
+  const start = (h || 0) * 60 + (m || 0);
+  const end = start + Math.max(15, Math.round(addMins));
+  const nextDay = end >= 1440;
+  const mod = ((end % 1440) + 1440) % 1440;
+  const hh = String(Math.floor(mod / 60)).padStart(2, "0");
+  const mm = String(mod % 60).padStart(2, "0");
+  return { time24: `${hh}:${mm}`, nextDay };
+}
+
+function formatDurationHm(mins: number): string {
+  const h = Math.floor(mins / 60);
+  const m = Math.round(mins % 60);
+  if (!h) return `${m}m`;
+  if (!m) return `${h}h`;
+  return `${h}h ${m}m`;
+}
+
+function deterministicSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967295;
+}
+
+function buildTravelOptions(
+  mode: "flight" | "ship",
+  originCode: string,
+  destCode: string,
+  travelDate: string,
+  passengers: number,
+  cabinOrSort: { cabin: string; sortBy: string }
+): TravelRouteOption[] {
+  const pax = Math.max(1, Math.min(12, passengers || 1));
+  if (mode === "flight") {
+    const o = PH_AIRPORTS.find(a => a.code === originCode) || PH_AIRPORTS[0];
+    const d = PH_AIRPORTS.find(a => a.code === destCode) || PH_AIRPORTS[2];
+    if (o.code === d.code) return [];
+    const distKm = Math.max(180, kmBetweenCoords(o.lat, o.lng, d.lat, d.lng));
+    const directMins = Math.max(45, Math.round(35 + (distKm / 710) * 60));
+    const seedBase = deterministicSeed(`${o.code}-${d.code}-${travelDate}`);
+    const dateSlug = (travelDate || todayIso()).replace(/-/g, "");
+    const skyscannerDate = dateSlug.slice(2); // YYMMDD
+    const googleUrl = `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights from ${o.code} to ${d.code} on ${travelDate} one way ${pax} adult`)}`;
+    const skyscannerUrl = `https://www.skyscanner.com.ph/transport/flights/${o.code.toLowerCase()}/${d.code.toLowerCase()}/${skyscannerDate}/?adults=${pax}`;
+    const cebPacUrl = `https://www.cebupacificair.com/en-ph/booking/select-flight?o1=${o.code}&d1=${d.code}&dd1=${travelDate}&adt=${pax}&tripType=OW`;
+    const airAsiaUrl = `https://www.airasia.com/flights/en/gb?origin=${o.code}&destination=${d.code}&departDate=${travelDate}&adult=${pax}&tripType=O`;
+    const palUrl = `https://www.philippineairlines.com/en/book-now?origin=${o.code}&destination=${d.code}&departureDate=${travelDate}&adults=${pax}`;
+
+    const carriers = [
+      {
+        provider: "Philippines AirAsia",
+        badge: "🔴 Budget Saver",
+        times: ["05:45", "11:20", "17:40"],
+        rateMul: 0.94,
+        stops: "Non-stop",
+        cabin: "Value Pack (7kg hand-carry)",
+        url: airAsiaUrl,
+        secUrl: googleUrl,
+        secLabel: "Google Flights",
+      },
+      {
+        provider: "Cebu Pacific",
+        badge: "🟡 Low-Fare Promo",
+        times: ["06:15", "13:05", "20:10"],
+        rateMul: 0.98,
+        stops: "Non-stop",
+        cabin: "GO Basic (7kg carry-on)",
+        url: cebPacUrl,
+        secUrl: skyscannerUrl,
+        secLabel: "Skyscanner PH",
+      },
+      {
+        provider: "Cebgo / Sunlight Express",
+        badge: "🟠 Early Promo",
+        times: ["07:30", "15:15"],
+        rateMul: 1.04,
+        stops: distKm > 780 ? "1 short stop (CEB/MNL)" : "Non-stop",
+        cabin: "Lite Economy",
+        url: cebPacUrl,
+        secUrl: googleUrl,
+        secLabel: "Compare Fares",
+      },
+      {
+        provider: "Philippine Airlines",
+        badge: "🔵 Full Service",
+        times: ["08:40", "14:25", "19:00"],
+        rateMul: 1.24,
+        stops: "Non-stop",
+        cabin: "Economy Supersaver (Snacks + 7kg)",
+        url: palUrl,
+        secUrl: skyscannerUrl,
+        secLabel: "Skyscanner PH",
+      },
+    ];
+
+    const list: TravelRouteOption[] = [];
+    carriers.forEach((c, cIdx) => {
+      c.times.forEach((dep, tIdx) => {
+        const extraMins = c.stops.startsWith("1 ") ? 75 : (tIdx * 5);
+        const dur = directMins + extraMins;
+        const arr = addMinutesToTime24(dep, dur);
+        const slotFactor = dep.startsWith("05") || dep.startsWith("06") || dep.startsWith("20") ? 0.88 : dep.startsWith("13") || dep.startsWith("14") ? 1.07 : 0.97;
+        const jitter = Math.round((deterministicSeed(`${c.provider}-${dep}-${travelDate}`) - 0.45) * 320);
+        const perPax = Math.max(1299, Math.round((1180 + distKm * 2.45 * c.rateMul * slotFactor + jitter + seedBase * 180) / 10) * 10);
+        const totalFare = perPax * pax;
+        list.push({
+          id: `flt-${o.code}-${d.code}-${cIdx}-${tIdx}`,
+          mode: "flight",
+          provider: c.provider,
+          providerBadge: c.badge,
+          routeLabel: `${o.code} → ${d.code}`,
+          originCode: o.code,
+          destCode: d.code,
+          originLabel: `${o.city} (${o.code})`,
+          destLabel: `${d.city} (${d.code})`,
+          travelDate,
+          departTime24: dep,
+          arriveTime24: arr.time24,
+          departTime12: fmtTime12h(dep) || dep,
+          arriveTime12: (fmtTime12h(arr.time24) || arr.time24) + (arr.nextDay ? " (+1d)" : ""),
+          durationLabel: formatDurationHm(dur),
+          stopsLabel: c.stops,
+          cabinOrFareType: c.cabin,
+          estimatedFarePhp: totalFare,
+          bookingUrl: c.url,
+          secondaryUrl: c.secUrl,
+          secondaryLabel: c.secLabel,
+        });
+      });
+    });
+
+    if (cabinOrSort.sortBy === "earliest") {
+      list.sort((a, b) => a.departTime24.localeCompare(b.departTime24));
+    } else if (cabinOrSort.sortBy === "fastest") {
+      list.sort((a, b) => a.durationLabel.localeCompare(b.durationLabel) || a.estimatedFarePhp - b.estimatedFarePhp);
+    } else {
+      list.sort((a, b) => a.estimatedFarePhp - b.estimatedFarePhp);
+    }
+    const minFare = Math.min(...list.map(x => x.estimatedFarePhp));
+    list.forEach(x => { if (x.estimatedFarePhp === minFare) x.isCheapest = true; });
+    return list;
+  }
+
+  // Ship / Ferry options
+  const po = PH_PORTS.find(p => p.code === originCode) || PH_PORTS[0];
+  const pd = PH_PORTS.find(p => p.code === destCode) || PH_PORTS[4];
+  if (po.code === pd.code) return [];
+  const distKm = Math.max(25, kmBetweenCoords(po.lat, po.lng, pd.lat, pd.lng));
+  const isFastCraftEligible = distKm <= 210;
+  const cabinClass = cabinOrSort.cabin || "Tourist";
+  const cabinMul =
+    cabinClass === "Cabin" ? 1.65 :
+    cabinClass === "Tourist" ? 1.2 :
+    cabinClass === "Super Value" ? 1.05 : 1.0;
+
+  const operators = [
+    ...(isFastCraftEligible
+      ? [
+          {
+            provider: "OceanJet Fastcraft",
+            badge: "⚡ Fast Craft",
+            speedKmh: 52,
+            times: ["06:00", "09:20", "13:00", "16:20"],
+            baseRate: 420,
+            perKm: 3.1,
+            url: "https://www.oceanjet.net/",
+            secUrl: `https://www.barkota.com/`,
+            secLabel: "Barkota PH",
+          },
+          {
+            provider: "SuperCat Fast Ferry",
+            badge: "🚤 Express Ferry",
+            speedKmh: 50,
+            times: ["07:30", "11:45", "15:10"],
+            baseRate: 450,
+            perKm: 3.25,
+            url: "https://travel.2go.com.ph/",
+            secUrl: `https://www.barkota.com/`,
+            secLabel: "Barkota PH",
+          },
+          {
+            provider: "Lite Ferries (RoRo)",
+            badge: "⛴️ Budget RoRo",
+            speedKmh: 24,
+            times: ["08:00", "21:30"],
+            baseRate: 240,
+            perKm: 1.85,
+            url: "https://www.liteferries.com/",
+            secUrl: "https://www.barkota.com/",
+            secLabel: "Barkota PH",
+          },
+        ]
+      : []),
+    {
+      provider: "2GO Travel",
+      badge: "🚢 Overnight Passenger",
+      speedKmh: 33,
+      times: distKm > 380 ? ["18:30", "21:00"] : ["10:00", "20:00"],
+      baseRate: 620,
+      perKm: 2.35,
+      url: "https://travel.2go.com.ph/",
+      secUrl: "https://www.barkota.com/",
+      secLabel: "Barkota PH",
+    },
+    {
+      provider: "Cokaliong Shipping Lines",
+      badge: "⛴️ VisMin Saver",
+      speedKmh: 25,
+      times: ["19:00"],
+      baseRate: 390,
+      perKm: 1.95,
+      url: "https://www.cokaliongshipping.com/",
+      secUrl: "https://www.barkota.com/",
+      secLabel: "Barkota PH",
+    },
+    {
+      provider: "Trans-Asia Shipping",
+      badge: "🛳️ RoRo / Cabin",
+      speedKmh: 25,
+      times: ["20:00"],
+      baseRate: 410,
+      perKm: 2.0,
+      url: "https://www.transasiashipping.com/",
+      secUrl: "https://www.barkota.com/",
+      secLabel: "Barkota PH",
+    },
+  ];
+
+  const list: TravelRouteOption[] = [];
+  operators.forEach((op, opIdx) => {
+    op.times.forEach((dep, tIdx) => {
+      const durMins = Math.max(45, Math.round((distKm / op.speedKmh) * 60) + 20);
+      const arr = addMinutesToTime24(dep, durMins);
+      const perPax = Math.max(
+        280,
+        Math.round(((op.baseRate + distKm * op.perKm) * cabinMul) / 10) * 10
+      );
+      list.push({
+        id: `ship-${po.code}-${pd.code}-${opIdx}-${tIdx}`,
+        mode: "ship",
+        provider: op.provider,
+        providerBadge: op.badge,
+        routeLabel: `${po.city} → ${pd.city}`,
+        originCode: po.code,
+        destCode: pd.code,
+        originLabel: po.name,
+        destLabel: pd.name,
+        travelDate,
+        departTime24: dep,
+        arriveTime24: arr.time24,
+        departTime12: fmtTime12h(dep) || dep,
+        arriveTime12: (fmtTime12h(arr.time24) || arr.time24) + (arr.nextDay ? " (+1d)" : ""),
+        durationLabel: formatDurationHm(durMins),
+        stopsLabel: durMins >= 480 ? "Overnight Sea Voyage" : "Direct Sea Crossing",
+        cabinOrFareType: `${cabinClass} Accommodation`,
+        estimatedFarePhp: perPax * pax,
+        bookingUrl: op.url,
+        secondaryUrl: op.secUrl,
+        secondaryLabel: op.secLabel,
+      });
+    });
+  });
+
+  if (cabinOrSort.sortBy === "earliest") {
+    list.sort((a, b) => a.departTime24.localeCompare(b.departTime24));
+  } else if (cabinOrSort.sortBy === "fastest") {
+    list.sort((a, b) => a.durationLabel.localeCompare(b.durationLabel) || a.estimatedFarePhp - b.estimatedFarePhp);
+  } else {
+    list.sort((a, b) => a.estimatedFarePhp - b.estimatedFarePhp);
+  }
+  const minFare = Math.min(...list.map(x => x.estimatedFarePhp));
+  list.forEach(x => { if (x.estimatedFarePhp === minFare) x.isCheapest = true; });
+  return list;
+}
+
+function populateTravelSelectors(): void {
+  const fOri = $("travelFlightOrigin") as HTMLSelectElement | null;
+  const fDst = $("travelFlightDest") as HTMLSelectElement | null;
+  if (fOri && !fOri.options.length) {
+    fOri.innerHTML = PH_AIRPORTS.map(a => `<option value="${a.code}">${esc(a.code)} — ${esc(a.city)} (${esc(a.region)})</option>`).join("");
+    fOri.value = "CEB";
+  }
+  if (fDst && !fDst.options.length) {
+    fDst.innerHTML = PH_AIRPORTS.map(a => `<option value="${a.code}">${esc(a.code)} — ${esc(a.city)} (${esc(a.region)})</option>`).join("");
+    fDst.value = "MNL";
+  }
+  const sOri = $("travelShipOrigin") as HTMLSelectElement | null;
+  const sDst = $("travelShipDest") as HTMLSelectElement | null;
+  if (sOri && !sOri.options.length) {
+    sOri.innerHTML = PH_PORTS.map(p => `<option value="${p.code}">${esc(p.city)} — ${esc(p.name)}</option>`).join("");
+    sOri.value = "CEB";
+  }
+  if (sDst && !sDst.options.length) {
+    sDst.innerHTML = PH_PORTS.map(p => `<option value="${p.code}">${esc(p.city)} — ${esc(p.name)}</option>`).join("");
+    sDst.value = "TAG";
+  }
+  const fDate = $("travelFlightDate") as HTMLInputElement | null;
+  if (fDate && !fDate.value) fDate.value = todayIso();
+  const sDate = $("travelShipDate") as HTMLInputElement | null;
+  if (sDate && !sDate.value) sDate.value = todayIso();
+}
+
+export function switchTravelTab(tab: "flight" | "ship" | "bookings"): void {
+  runtime.travelMode = tab;
+  $("travelFlightTab")?.classList.toggle("active", tab === "flight");
+  $("travelShipTab")?.classList.toggle("active", tab === "ship");
+  $("travelBookingsTab")?.classList.toggle("active", tab === "bookings");
+  $("travelFlightPanel")?.classList.toggle("hidden", tab !== "flight");
+  $("travelShipPanel")?.classList.toggle("hidden", tab !== "ship");
+  $("travelBookingsPanel")?.classList.toggle("hidden", tab !== "bookings");
+  renderTravel();
+  saveLastView();
+}
+
+export function swapTravelOriginDest(mode: "flight" | "ship"): void {
+  const oId = mode === "flight" ? "travelFlightOrigin" : "travelShipOrigin";
+  const dId = mode === "flight" ? "travelFlightDest" : "travelShipDest";
+  const ov = val(oId);
+  const dv = val(dId);
+  if (ov && dv) {
+    setVal(oId, dv);
+    setVal(dId, ov);
+    searchTravelOptions(mode);
+  }
+}
+
+export function searchTravelOptions(mode?: "flight" | "ship"): void {
+  populateTravelSelectors();
+  const activeMode = mode || (runtime.travelMode === "ship" ? "ship" : "flight");
+  const origin = activeMode === "flight" ? val("travelFlightOrigin") || "CEB" : val("travelShipOrigin") || "CEB";
+  const dest = activeMode === "flight" ? val("travelFlightDest") || "MNL" : val("travelShipDest") || "TAG";
+  const travelDate = (activeMode === "flight" ? val("travelFlightDate") : val("travelShipDate")) || todayIso();
+  const pax = Number(activeMode === "flight" ? val("travelFlightPax") : val("travelShipPax")) || 1;
+  const sortBy = (activeMode === "flight" ? val("travelFlightSort") : val("travelShipSort")) || "cheapest";
+  const cabin = activeMode === "ship" ? (val("travelShipCabin") || "Tourist") : "Economy";
+
+  const box = $(activeMode === "flight" ? "travelFlightResults" : "travelShipResults");
+  if (!box) return;
+  if (origin === dest) {
+    currentTravelSearchResults = [];
+    box.innerHTML = `<div class="card"><p class="muted" style="margin:0;">Please pick two different ${activeMode === "flight" ? "airports" : "ports"} for Origin and Destination.</p></div>`;
+    return;
+  }
+
+  const options = buildTravelOptions(activeMode, origin, dest, travelDate, pax, { cabin, sortBy });
+  currentTravelSearchResults = options;
+
+  if (!options.length) {
+    box.innerHTML = `<div class="card"><p class="muted" style="margin:0;">No schedules matched for this corridor.</p></div>`;
+    return;
+  }
+
+  const cheapestOpt = options.reduce((best, cur) => (cur.estimatedFarePhp < best.estimatedFarePhp ? cur : best), options[0]);
+  const summaryHtml =
+    `<div class="card" style="padding:10px 12px;margin-bottom:10px;border-left:4px solid #22c55e;">` +
+      `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">` +
+        `<div>` +
+          `<b>💚 Lowest Estimated Fare: ₱${cheapestOpt.estimatedFarePhp.toLocaleString("en-US")}</b>` +
+          `<div class="muted" style="font-size:12px;">${esc(cheapestOpt.provider)} · ${esc(cheapestOpt.departTime12)} → ${esc(cheapestOpt.arriveTime12)} (${esc(fmtDay(travelDate))}, ${pax} pax)</div>` +
+        `</div>` +
+        `<span class="badge" style="margin:0;background:rgba(34,197,94,.16);border-color:rgba(34,197,94,.45);color:#86efac;">All times 12-Hour</span>` +
+      `</div>` +
+    `</div>`;
+
+  const cardsHtml = options.map(opt => {
+    return (
+      `<div class="item" style="margin-bottom:8px;">` +
+        `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">` +
+          `<div style="flex:1;min-width:210px;">` +
+            `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">` +
+              `<b>${esc(opt.provider)}</b>` +
+              `<span class="badge" style="margin:0;">${esc(opt.providerBadge)}</span>` +
+              (opt.isCheapest ? `<span class="badge" style="margin:0;background:rgba(34,197,94,.2);border-color:rgba(34,197,94,.6);color:#86efac;">★ Cheapest</span>` : "") +
+            `</div>` +
+            `<div style="font-size:16px;font-weight:800;margin-top:6px;">${esc(opt.departTime12)} → ${esc(opt.arriveTime12)}</div>` +
+            `<div class="muted" style="font-size:12px;margin-top:2px;">${esc(opt.originLabel)} → ${esc(opt.destLabel)} · ⏱ ${esc(opt.durationLabel)} · ${esc(opt.stopsLabel)}</div>` +
+            `<div class="muted" style="font-size:11.5px;margin-top:2px;">${esc(opt.cabinOrFareType)} · ${esc(fmtDay(opt.travelDate))}</div>` +
+          `</div>` +
+          `<div style="text-align:right;min-width:130px;">` +
+            `<div style="font-size:20px;font-weight:900;color:#22c55e;">₱${opt.estimatedFarePhp.toLocaleString("en-US")}</div>` +
+            `<div class="muted" style="font-size:11px;">Est. total (${pax} pax)</div>` +
+            `<div class="inline-actions" style="justify-content:flex-end;margin-top:8px;">` +
+              `<a class="btn small-btn" href="${esc(opt.bookingUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;">🌐 Book Live</a>` +
+              (opt.secondaryUrl ? `<a class="gray small-btn" href="${esc(opt.secondaryUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;">${esc(opt.secondaryLabel || "Compare")}</a>` : "") +
+              `<button class="green small-btn" type="button" onclick="bookTravelOption('${esc(opt.id)}')">💾 Log Booking</button>` +
+            `</div>` +
+          `</div>` +
+        `</div>` +
+      `</div>`
+    );
+  }).join("");
+
+  box.innerHTML = summaryHtml + cardsHtml;
+}
+
+function saveLocalTravelBookingCache(rec: any): void {
+  try {
+    const raw = localStorage.getItem(getLocalTravelBookingsKey());
+    const list: any[] = raw ? JSON.parse(raw) : [];
+    const arr = Array.isArray(list) ? list.filter(x => String(x.id) !== String(rec.id)) : [];
+    arr.unshift(rec);
+    localStorage.setItem(getLocalTravelBookingsKey(), JSON.stringify(arr.slice(0, 120)));
+  } catch {}
+}
+
+function removeLocalTravelBookingCache(id: string): void {
+  try {
+    const raw = localStorage.getItem(getLocalTravelBookingsKey());
+    const list: any[] = raw ? JSON.parse(raw) : [];
+    const arr = Array.isArray(list) ? list.filter(x => String(x.id) !== String(id)) : [];
+    localStorage.setItem(getLocalTravelBookingsKey(), JSON.stringify(arr));
+  } catch {}
+}
+
+async function persistTravelBookingRecord(payload: Record<string, any>): Promise<void> {
+  if (!state.userId) return;
+  let savedRow: any = null;
+  if (!runtime.travelBookingsTableMissing && runtime.client && navigator.onLine) {
+    const { data, error } = await runtime.client
+      .from("travel_bookings")
+      .insert(payload)
+      .select("*")
+      .maybeSingle();
+    if (!error && data) {
+      savedRow = data;
+    } else if (error && isMissingTableError(error)) {
+      runtime.travelBookingsTableMissing = true;
+    } else if (error) {
+      throw error;
+    }
+  }
+
+  if (!savedRow && runtime.client && navigator.onLine) {
+    const noticeId = `local:${Date.now()}`;
+    const fullRow = { ...payload, id: noticeId, created_at: new Date().toISOString() };
+    const { data, error } = await runtime.client
+      .from("app_notifications")
+      .insert({
+        title: payload.travel_mode === "ship" ? "🚢 Ship / Ferry Booking" : "✈️ Flight Booking",
+        body: buildTravelNoticeBody(fullRow),
+      })
+      .select("id,created_at")
+      .maybeSingle();
+    if (!error && data) {
+      savedRow = {
+        ...payload,
+        id: `notice:${data.id}`,
+        app_notification_id: String(data.id),
+        created_at: data.created_at || fullRow.created_at,
+      };
+    }
+  }
+
+  if (!savedRow) {
+    savedRow = {
+      ...payload,
+      id: `local:${Date.now()}`,
+      created_at: new Date().toISOString(),
+    };
+  }
+
+  saveLocalTravelBookingCache(savedRow);
+  suppressNotifications();
+  await loadTravelBookings();
+}
+
+export async function bookTravelOption(optionId: string): Promise<void> {
+  const opt = currentTravelSearchResults.find(o => o.id === optionId);
+  if (!opt) { toast("Option expired — run search again"); return; }
+  const refInput = (val("travelBookingRef") || "").trim();
+  const paxCount = Number(opt.mode === "flight" ? val("travelFlightPax") : val("travelShipPax")) || 1;
+  try {
+    await persistTravelBookingRecord({
+      user_id: state.userId,
+      passenger_name: state.profile?.full_name || state.email || "Member",
+      travel_mode: opt.mode,
+      carrier: opt.provider,
+      origin_code: opt.originCode,
+      origin_name: opt.originLabel,
+      destination_code: opt.destCode,
+      destination_name: opt.destLabel,
+      departure_date: opt.travelDate || null,
+      return_date: null,
+      departure_time_12: opt.departTime12,
+      arrival_time_12: opt.arriveTime12,
+      cabin_class: opt.cabinOrFareType,
+      passengers: paxCount,
+      estimated_fare: opt.estimatedFarePhp,
+      booking_reference: refInput,
+      booking_url: opt.bookingUrl,
+      status: refInput ? "booked" : "requested",
+      notes: `${opt.stopsLabel} · ${opt.durationLabel}`,
+    });
+    toast(`${opt.mode === "ship" ? "🚢 Ship" : "✈️ Flight"} saved to Team Bookings`);
+    switchTravelTab("bookings");
+  } catch (err: any) {
+    toast("Could not save booking: " + (err?.message || err));
+  }
+}
+
+export async function saveManualTravelBooking(): Promise<void> {
+  const travelMode = (val("travelManMode") === "ship" ? "ship" : "flight") as "flight" | "ship";
+  const carrier = val("travelManProvider").trim();
+  const originName = val("travelManOrigin").trim();
+  const destName = val("travelManDest").trim();
+  const travelDate = val("travelManDate") || todayIso();
+  const dep = fmtTime12h(val("travelManDepart").trim()) || val("travelManDepart").trim() || "8:00 AM";
+  const fare = Number(val("travelManFare")) || 0;
+  const pax = Math.max(1, Number(val("travelManPax")) || 1);
+  const bookingRef = val("travelManRef").trim();
+  const notes = val("travelManNotes").trim();
+
+  if (!carrier || !originName || !destName) {
+    toast("Enter Carrier / Shipping Line, Origin, and Destination");
+    return;
+  }
+  const extractCode = (s: string) => {
+    const m = s.match(/\b([A-Z]{3})\b/);
+    return m ? m[1] : s.slice(0, 3).toUpperCase();
+  };
+  try {
+    await persistTravelBookingRecord({
+      user_id: state.userId,
+      passenger_name: state.profile?.full_name || state.email || "Member",
+      travel_mode: travelMode,
+      carrier,
+      origin_code: extractCode(originName),
+      origin_name: originName,
+      destination_code: extractCode(destName),
+      destination_name: destName,
+      departure_date: travelDate,
+      return_date: null,
+      departure_time_12: dep,
+      arrival_time_12: "",
+      cabin_class: travelMode === "ship" ? (val("travelShipCabin") || "Tourist") : "Economy",
+      passengers: pax,
+      estimated_fare: fare,
+      booking_reference: bookingRef,
+      booking_url: "",
+      status: bookingRef ? "confirmed" : "requested",
+      notes,
+    });
+    ["travelManProvider", "travelManOrigin", "travelManDest", "travelManDepart", "travelManFare", "travelManRef", "travelManNotes"].forEach(id => setVal(id, ""));
+    toast("Travel booking saved");
+    renderTravelBookings();
+  } catch (err: any) {
+    toast("Save failed: " + (err?.message || err));
+  }
+}
+
+export async function updateTravelBookingStatus(id: string, status: string): Promise<void> {
+  const item = (state.travelBookings || []).find(b => String(b.id) === String(id));
+  if (!item) return;
+  const canEdit = isManager() || String(item.user_id) === String(state.userId);
+  if (!canEdit) { toast("Only the traveler or manager can update status"); return; }
+
+  const normStatus = String(status || "requested").toLowerCase();
+  const sid = String(id);
+  try {
+    if (!sid.startsWith("notice:") && !sid.startsWith("local:") && !runtime.travelBookingsTableMissing && navigator.onLine) {
+      const { error } = await runtime.client
+        .from("travel_bookings")
+        .update({ status: normStatus, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (error) throw error;
+    } else if (sid.startsWith("notice:") && navigator.onLine) {
+      const nid = sid.slice("notice:".length);
+      const updated = { ...item, status: normStatus };
+      await runtime.client.from("app_notifications").update({ body: buildTravelNoticeBody(updated) }).eq("id", nid);
+    }
+    saveLocalTravelBookingCache({ ...item, status: normStatus });
+    suppressNotifications();
+    await loadTravelBookings();
+    toast("Booking updated: " + normStatus);
+  } catch (err: any) {
+    toast("Update failed: " + (err?.message || err));
+  }
+}
+
+export async function deleteTravelBooking(id: string): Promise<void> {
+  const item = (state.travelBookings || []).find(b => String(b.id) === String(id));
+  if (!item) return;
+  const canDel = isManager() || String(item.user_id) === String(state.userId);
+  if (!canDel) { toast("Cannot delete another member's booking"); return; }
+  if (!(await confirmDialog("Delete this travel booking?", "Delete booking"))) return;
+
+  const sid = String(id);
+  try {
+    if (sid.startsWith("notice:") && navigator.onLine) {
+      await runtime.client.from("app_notifications").delete().eq("id", sid.slice("notice:".length));
+    } else if (!sid.startsWith("local:") && !runtime.travelBookingsTableMissing && navigator.onLine) {
+      const { error } = await runtime.client.from("travel_bookings").delete().eq("id", id);
+      if (error) throw error;
+    }
+    removeLocalTravelBookingCache(sid);
+    suppressNotifications();
+    await loadTravelBookings();
+    toast("Booking deleted");
+  } catch (err: any) {
+    toast("Delete failed: " + (err?.message || err));
+  }
+}
+
+export function exportTravelBookingsXlsx(): void {
+  const list = state.travelBookings || [];
+  if (!list.length) { toast("No travel bookings to export"); return; }
+  const rows = list.map(b => [
+    fmtDay(b.departure_date),
+    b.travel_mode === "ship" ? "Ship / Ferry" : "Flight",
+    b.passenger_name || profileName(b.user_id),
+    b.carrier || "—",
+    `${b.origin_name || b.origin_code || ""} → ${b.destination_name || b.destination_code || ""}`,
+    fmtTime12h(b.departure_time_12) || b.departure_time_12 || "—",
+    b.arrival_time_12 || "—",
+    b.cabin_class || "—",
+    Number(b.passengers || 1),
+    Number(b.estimated_fare || 0),
+    b.booking_reference || "—",
+    b.status || "requested",
+  ]);
+  const escCsv = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = [
+    ["Date", "Mode", "Traveler", "Carrier / Shipping Line", "Route", "Departure (12h)", "Arrival (12h)", "Class", "Pax", "Est. Fare (PHP)", "Ref No.", "Status"],
+    ...rows,
+  ].map(r => r.map(escCsv).join(",")).join("\n");
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `eesi-travel-bookings-${todayIso()}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast("Travel bookings exported");
+}
+
+function renderTravelBookings(): void {
+  const box = $("travelBookingsList");
+  if (!box) return;
+  const list = state.travelBookings || [];
+  const nextHtml = !list.length
+    ? '<p class="muted" style="margin:0;">No saved flights or ship bookings yet. Search a route or log a ticket below.</p>'
+    : list.map((b: any) => {
+        const canEdit = isManager() || String(b.user_id) === String(state.userId);
+        const isShip = b.travel_mode === "ship";
+        const badgeIcon = isShip ? "🚢" : "✈️";
+        const dep12 = fmtTime12h(b.departure_time_12) || b.departure_time_12 || "—";
+        const arr12 = b.arrival_time_12 || "";
+        const st = String(b.status || "requested").toLowerCase();
+        const stLabel = st.charAt(0).toUpperCase() + st.slice(1);
+        const statusColor =
+          st === "confirmed" || st === "booked" ? "rgba(34,197,94,.2);color:#86efac;border-color:rgba(34,197,94,.5)" :
+          st === "completed" ? "rgba(56,189,248,.2);color:#7dd3fc;border-color:rgba(56,189,248,.5)" :
+          st === "cancelled" ? "rgba(239,68,68,.2);color:#fca5a5;border-color:rgba(239,68,68,.5)" :
+          "rgba(245,158,11,.2);color:#fde68a;border-color:rgba(245,158,11,.5)";
+        const origLabel = b.origin_name || b.origin_code || "—";
+        const destLabel = b.destination_name || b.destination_code || "—";
+        const safeBookingUrl = safeUrl(b.booking_url);
+        return (
+          `<div class="item" style="margin-bottom:8px;">` +
+            `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">` +
+              `<div style="flex:1;min-width:200px;">` +
+                `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">` +
+                  `<b>${badgeIcon} ${esc(b.carrier || "Carrier")}</b>` +
+                  `<span class="badge" style="margin:0;${statusColor}">${esc(stLabel)}</span>` +
+                  (b.booking_reference ? `<span class="badge" style="margin:0;">Ref: ${esc(b.booking_reference)}</span>` : "") +
+                `</div>` +
+                `<div style="font-weight:700;margin-top:4px;">${esc(origLabel)} → ${esc(destLabel)}</div>` +
+                `<div class="muted" style="font-size:12px;">📅 ${esc(fmtDay(b.departure_date))} · ⏰ ${esc(dep12)}${arr12 ? " → " + esc(arr12) : ""} · 👤 ${esc(b.passenger_name || profileName(b.user_id))} (${Number(b.passengers || 1)} pax)</div>` +
+                (b.notes ? `<div class="muted" style="font-size:11.5px;margin-top:2px;">${esc(b.notes)}</div>` : "") +
+              `</div>` +
+              `<div style="text-align:right;">` +
+                `<div style="font-size:17px;font-weight:900;color:#22c55e;">₱${Number(b.estimated_fare || 0).toLocaleString("en-US")}</div>` +
+                `<div class="inline-actions" style="justify-content:flex-end;margin-top:6px;">` +
+                  (safeBookingUrl ? `<a class="gray small-btn" href="${esc(safeBookingUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;">🌐 Portal</a>` : "") +
+                  (canEdit && st !== "confirmed" ? `<button class="gray small-btn" type="button" onclick="updateTravelBookingStatus('${esc(b.id)}','confirmed')">✅ Confirm</button>` : "") +
+                  (canEdit ? `<button class="red small-btn" type="button" onclick="deleteTravelBooking('${esc(b.id)}')">🗑</button>` : "") +
+                `</div>` +
+              `</div>` +
+            `</div>` +
+          `</div>`
+        );
+      }).join("");
+  if (box.dataset.lastHtml !== nextHtml) {
+    box.dataset.lastHtml = nextHtml;
+    box.innerHTML = nextHtml;
+  }
+}
+
+export function renderTravel(): void {
+  populateTravelSelectors();
+  const mode = runtime.travelMode || "flight";
+  $("travelFlightTab")?.classList.toggle("active", mode === "flight");
+  $("travelShipTab")?.classList.toggle("active", mode === "ship");
+  $("travelBookingsTab")?.classList.toggle("active", mode === "bookings");
+  $("travelFlightPanel")?.classList.toggle("hidden", mode !== "flight");
+  $("travelShipPanel")?.classList.toggle("hidden", mode !== "ship");
+  $("travelBookingsPanel")?.classList.toggle("hidden", mode !== "bookings");
+  const countBadge = $("travelBookingsCountBadge");
+  if (countBadge) countBadge.textContent = String((state.travelBookings || []).length);
+  if (mode === "flight") searchTravelOptions("flight");
+  else if (mode === "ship") searchTravelOptions("ship");
+  else renderTravelBookings();
 }
 
 /* ==================== NOTES, RECS, LEAVE, PROFILE ==================== */
@@ -9080,9 +10257,106 @@ export async function submitChangePassword(): Promise<void> {
   toast("Password updated");
 }
 
+/* ==================== 12-HOUR TIME PICKERS (STRICT AM/PM UI) ==================== */
+function init12HourTimePickers(): void {
+  const ids = ["dtrIn", "dtrOut", "editDtrIn", "editDtrOut", "schIn", "schOut"];
+  const hourOpts = ['<option value="">Hr</option>']
+    .concat(Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`))
+    .join("");
+  const minOpts = ['<option value="">Min</option>']
+    .concat(Array.from({ length: 60 }, (_, m) => {
+      const mm = String(m).padStart(2, "0");
+      return `<option value="${mm}">${mm}</option>`;
+    }))
+    .join("");
+  const ampmOpts = '<option value="AM">AM</option><option value="PM">PM</option>';
+
+  ids.forEach(id => {
+    const inp = $(id) as HTMLInputElement | null;
+    if (!inp || inp.dataset.time12Mounted === "1") return;
+    inp.dataset.time12Mounted = "1";
+
+    const wrap = document.createElement("div");
+    wrap.className = "time12-wrap";
+    wrap.innerHTML =
+      `<select class="time12-hr" aria-label="${id} Hour (12h)">${hourOpts}</select>` +
+      `<span class="time12-colon">:</span>` +
+      `<select class="time12-min" aria-label="${id} Minute">${minOpts}</select>` +
+      `<select class="time12-ampm" aria-label="${id} AM/PM">${ampmOpts}</select>` +
+      `<button type="button" class="gray small-btn time12-clear" title="Clear time" aria-label="Clear">×</button>`;
+    inp.insertAdjacentElement("afterend", wrap);
+
+    const hrSel = wrap.querySelector<HTMLSelectElement>(".time12-hr")!;
+    const minSel = wrap.querySelector<HTMLSelectElement>(".time12-min")!;
+    const ampmSel = wrap.querySelector<HTMLSelectElement>(".time12-ampm")!;
+    const clrBtn = wrap.querySelector<HTMLButtonElement>(".time12-clear")!;
+
+    const syncFromInput = () => {
+      const raw = String(inp.value || "").trim();
+      const mins = parseTimeToMinutes(raw);
+      if (mins === null) {
+        hrSel.value = "";
+        minSel.value = "";
+        ampmSel.value = "AM";
+        clrBtn.style.opacity = ".4";
+        return;
+      }
+      const norm = ((mins % 1440) + 1440) % 1440;
+      const h24 = Math.floor(norm / 60);
+      const m = norm % 60;
+      const h12 = (h24 % 12) || 12;
+      hrSel.value = String(h12);
+      minSel.value = String(m).padStart(2, "0");
+      ampmSel.value = h24 >= 12 ? "PM" : "AM";
+      clrBtn.style.opacity = "1";
+    };
+
+    const commitToInput = () => {
+      const hRaw = hrSel.value;
+      const mRaw = minSel.value || (hRaw ? "00" : "");
+      if (!hRaw) {
+        if (inp.value !== "") {
+          inp.value = "";
+          inp.dispatchEvent(new Event("input", { bubbles: true }));
+          inp.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        clrBtn.style.opacity = ".4";
+        return;
+      }
+      if (!minSel.value) minSel.value = "00";
+      let h12 = Number(hRaw);
+      if (ampmSel.value === "PM" && h12 < 12) h12 += 12;
+      if (ampmSel.value === "AM" && h12 === 12) h12 = 0;
+      const val24 = `${String(h12).padStart(2, "0")}:${mRaw.padStart(2, "0")}`;
+      if (inp.value !== val24) {
+        inp.value = val24;
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      clrBtn.style.opacity = "1";
+    };
+
+    hrSel.addEventListener("change", commitToInput);
+    minSel.addEventListener("change", commitToInput);
+    ampmSel.addEventListener("change", commitToInput);
+    clrBtn.addEventListener("click", () => {
+      hrSel.value = "";
+      minSel.value = "";
+      ampmSel.value = "AM";
+      inp.value = "";
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+      inp.dispatchEvent(new Event("change", { bubbles: true }));
+      clrBtn.style.opacity = ".4";
+    });
+    inp.addEventListener("eesi-sync-12h", syncFromInput);
+    syncFromInput();
+  });
+}
+
 /* ==================== GLOBAL WIRING & DELEGATION ==================== */
 export function initFeatureWiring(): void {
   initSignature();
+  init12HourTimePickers();
 
   document.querySelectorAll<HTMLElement>("[data-units-region]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -9169,7 +10443,23 @@ export function initFeatureWiring(): void {
     $(id)?.addEventListener("input", renderDtrLiveStatus);
     $(id)?.addEventListener("change", renderDtrLiveStatus);
   });
-  $("dtrNightshiftOrRepair")?.addEventListener("change", renderDtrLiveStatus);
+  $("dtrNightshiftOrRepair")?.addEventListener("change", () => {
+    const nsChecked = Boolean(($("dtrNightshiftOrRepair") as HTMLInputElement | null)?.checked);
+    const otEl = $("dtrOvertimeApproved") as HTMLInputElement | null;
+    if (nsChecked && otEl) otEl.checked = true;
+    renderDtrLiveStatus();
+  });
+  $("dtrOvertimeApproved")?.addEventListener("change", renderDtrLiveStatus);
+  $("timeLogNightshiftOrRepair")?.addEventListener("change", () => {
+    const nsChecked = Boolean(($("timeLogNightshiftOrRepair") as HTMLInputElement | null)?.checked);
+    const otEl = $("timeLogOtRequested") as HTMLInputElement | null;
+    if (nsChecked && otEl) otEl.checked = true;
+  });
+  $("editDtrNightshiftOrRepair")?.addEventListener("change", () => {
+    const nsChecked = Boolean(($("editDtrNightshiftOrRepair") as HTMLInputElement | null)?.checked);
+    const otEl = $("editDtrOvertimeApproved") as HTMLInputElement | null;
+    if (nsChecked && otEl) otEl.checked = true;
+  });
   $("dtrLocation")?.addEventListener("input", () => {
     const locEl = $("dtrLocation") as HTMLInputElement | null;
     if (locEl) locEl.dataset.autoFilled = "0";
@@ -9451,52 +10741,24 @@ export function initFeatureWiring(): void {
 
   document.querySelectorAll<HTMLElement>("#reportTypeTabs [data-report-type]").forEach(b => {
     b.addEventListener("click", () => {
-      state.reportType = b.dataset.reportType || "service";
-      document.querySelectorAll<HTMLElement>("#reportTypeTabs .tab").forEach(x => x.classList.toggle("active", x === b));
-      if (state.reportType === "checklist") {
-        runtime.reportsViewMode = "checklist";
-        $("reportContent")?.classList.add("hidden");
-        $("searchView")?.classList.add("hidden");
-        $("pmsReportContent")?.classList.remove("hidden");
-        $("pmsRecordsView")?.classList.add("hidden");
-        $("pmsChecklistView")?.classList.remove("hidden");
-        renderPmsSiteOptions();
-      } else {
-        runtime.reportsViewMode = "list";
-        $("reportContent")?.classList.remove("hidden");
-        $("pmsReportContent")?.classList.add("hidden");
-        $("pmsChecklistPanel")?.classList.add("hidden");
-        $("searchView")?.classList.add("hidden");
-        renderReports();
-      }
-      saveLastView();
+      const rType = b.dataset.reportType || "service";
+      openReportsView(rType === "checklist" ? "checklist" : "list", { reportType: rType });
     });
   });
 
   $("reportSearchTab")?.addEventListener("click", () => {
-    runtime.reportsViewMode = "search";
-    document.querySelectorAll("#reportTypeTabs .tab").forEach(x => x.classList.remove("active"));
-    $("reportSearchTab")?.classList.add("active");
-    $("reportContent")?.classList.add("hidden");
-    $("pmsReportContent")?.classList.add("hidden");
-    $("pmsChecklistPanel")?.classList.add("hidden");
-    $("searchView")?.classList.remove("hidden");
-    runSearch();
-    saveLastView();
+    openReportsView("search");
   });
 
   $("pmsRecordsTab")?.addEventListener("click", () => {
-    runtime.reportsViewMode = "pms-records";
-    document.querySelectorAll("#reportTypeTabs .tab").forEach(x => x.classList.remove("active"));
-    $("pmsRecordsTab")?.classList.add("active");
-    $("reportContent")?.classList.add("hidden");
-    $("searchView")?.classList.add("hidden");
-    $("pmsChecklistPanel")?.classList.add("hidden");
-    $("pmsReportContent")?.classList.remove("hidden");
-    $("pmsRecordsView")?.classList.remove("hidden");
-    $("pmsChecklistView")?.classList.add("hidden");
-    loadPmsRecords();
-    saveLastView();
+    openReportsView("pms-records");
+  });
+
+  ["travelFlightOrigin", "travelFlightDest", "travelFlightDate", "travelFlightPax", "travelFlightSort"].forEach(id => {
+    $(id)?.addEventListener("change", () => searchTravelOptions("flight"));
+  });
+  ["travelShipOrigin", "travelShipDest", "travelShipDate", "travelShipCabin", "travelShipPax", "travelShipSort"].forEach(id => {
+    $(id)?.addEventListener("change", () => searchTravelOptions("ship"));
   });
 
   $("searchFilterToggleBtn")?.addEventListener("click", () => {
@@ -9596,6 +10858,7 @@ export function initFeatureWiring(): void {
         }
       }
       updatePayslipPreview();
+      if (id === "payBasicPay") renderPayrollCycles();
     });
   });
 
@@ -10063,12 +11326,12 @@ export function initFeatureWiring(): void {
     const curMin = now.getHours() * 60 + now.getMinutes();
     if (curMin !== lastDtrMinuteTick) {
       lastDtrMinuteTick = curMin;
-      renderHomeDtrStatus();
-      renderDtrLiveStatus();
-      const dtrPageVisible = !$("page-dtr")?.classList.contains("hidden");
-      const fillVisible = !$("dtrFill")?.classList.contains("hidden");
-      if (dtrPageVisible && fillVisible && getLiveDtrTodaySummary().activeEntry) {
-        renderDtr();
+      if (runtime.currentPage === "home") renderHomeDtrStatus();
+      if (runtime.currentPage === "dtr") {
+        renderDtrLiveStatus();
+        if (runtime.currentDtrTab === "fill" && getLiveDtrTodaySummary().activeEntry) {
+          renderDtr();
+        }
       }
     }
   }, 1000);
@@ -10076,10 +11339,11 @@ export function initFeatureWiring(): void {
   setInterval(() => {
     if (!state.booted || !state.userId || document.hidden) return;
     if (state.schedules && state.schedules.length) {
-      renderSchedules();
+      if (runtime.currentPage === "schedule") renderSchedules();
       checkUpcomingShiftReminders();
     }
-    renderHome();
-    renderHomeDtrStatus();
+    if (runtime.currentPage === "home") {
+      renderHome();
+    }
   }, 30000);
 }

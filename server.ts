@@ -736,13 +736,15 @@ async function createApp() {
         return;
       }
       const zoom = Math.min(18, Math.max(12, Number(req.query.z || body.z || 16) || 16));
+      const wantNoMarker = String(req.query.nomarker || body.nomarker || "") === "1";
       if (wantSat) {
         const gKey = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || "";
         if (gKey && gKey !== "MY_GOOGLE_MAPS_API_KEY") {
           try {
+            const markerParam = wantNoMarker ? "" : `&markers=color:red%7C${lat},${lng}`;
             const gUrl =
               `https://maps.googleapis.com/maps/api/staticmap?center=${lat},${lng}&zoom=${zoom}` +
-              `&size=240x240&scale=2&maptype=hybrid&markers=color:red%7C${lat},${lng}&key=${encodeURIComponent(gKey)}`;
+              `&size=240x240&scale=2&maptype=hybrid${markerParam}&key=${encodeURIComponent(gKey)}`;
             const gRes = await fetch(gUrl, { signal: AbortSignal.timeout(6000) });
             if (gRes.ok && /^image\//i.test(gRes.headers.get("content-type") || "")) {
               const buf = Buffer.from(await gRes.arrayBuffer());

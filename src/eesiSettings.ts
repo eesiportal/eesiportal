@@ -1446,14 +1446,39 @@ const weatherPlaceCache = new Map<string, string>();
 
 export type TimeSessionSlot = "daytime" | "noontime" | "sunset" | "nighttime" | "midnight";
 export type WeatherAtmosphereKind = "clear" | "cloudy" | "rain" | "storm";
+export type SeasonAtmosphereKind =
+  | "christmas"
+  | "newyear"
+  | "valentine"
+  | "holyweek"
+  | "allsaints"
+  | "summer"
+  | "rainy"
+  | "amihan";
+
+export function format12hFullDateTime(now = new Date()): string {
+  const datePart = now.toLocaleDateString("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+  const timePart = now.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+  return `${datePart} · ${timePart}`;
+}
 
 export function getTimeSessionSlot(now = new Date()): TimeSessionSlot {
   const mins = now.getHours() * 60 + now.getMinutes();
-  if (mins >= 330 && mins < 660) return "daytime";    // 05:30 – 10:59
-  if (mins >= 660 && mins < 960) return "noontime";   // 11:00 – 15:59
-  if (mins >= 960 && mins < 1110) return "sunset";    // 16:00 – 18:29
-  if (mins >= 1110 && mins < 1410) return "nighttime"; // 18:30 – 23:29
-  return "midnight";                                   // 23:30 – 05:29
+  if (mins >= 330 && mins < 660) return "daytime";    // 5:30 AM – 10:59 AM
+  if (mins >= 660 && mins < 960) return "noontime";   // 11:00 AM – 3:59 PM
+  if (mins >= 960 && mins < 1110) return "sunset";    // 4:00 PM – 6:29 PM
+  if (mins >= 1110 && mins < 1410) return "nighttime"; // 6:30 PM – 11:29 PM
+  return "midnight";                                   // 11:30 PM – 5:29 AM
 }
 
 export function getWeatherAtmosphereKind(code = runtime.lastWeatherCode): WeatherAtmosphereKind {
@@ -1464,6 +1489,25 @@ export function getWeatherAtmosphereKind(code = runtime.lastWeatherCode): Weathe
   return "clear";
 }
 
+export function getSeasonAtmosphereKind(now = new Date()): SeasonAtmosphereKind {
+  const pref = localStorage.getItem("eesi-atmosphere") || "auto";
+  if (pref === "christmas" || pref === "newyear" || pref === "valentine" || pref === "holyweek" || pref === "allsaints" || pref === "summer" || pref === "rainy" || pref === "amihan") {
+    return pref;
+  }
+  const decorPref = localStorage.getItem("eesi-decor") || "auto";
+  if (decorPref === "christmas" || decorPref === "newyear" || decorPref === "valentine" || decorPref === "holyweek" || decorPref === "allsaints") {
+    return decorPref;
+  }
+  const autoHoliday = autoDecorKey(now);
+  if (autoHoliday === "christmas" || autoHoliday === "newyear" || autoHoliday === "valentine" || autoHoliday === "holyweek" || autoHoliday === "allsaints") {
+    return autoHoliday;
+  }
+  const month = now.getMonth() + 1;
+  if (month >= 3 && month <= 5) return "summer";
+  if (month >= 6 && month <= 11) return "rainy";
+  return "amihan";
+}
+
 let lastAmbientSig = "";
 let lastClockStr = "";
 
@@ -1471,13 +1515,15 @@ export function applyAmbientSessionBackground(): {
   pref: string;
   timeSlot: TimeSessionSlot | "off";
   weatherKind: WeatherAtmosphereKind;
+  seasonKind: SeasonAtmosphereKind;
   label: string;
 } {
   const pref = localStorage.getItem("eesi-atmosphere") || "auto";
   runtime.atmosphereSession = pref;
   const body = document.body;
+  const seasonKind = getSeasonAtmosphereKind();
   if (!body) {
-    return { pref, timeSlot: "daytime", weatherKind: "clear", label: "Daytime" };
+    return { pref, timeSlot: "daytime", weatherKind: "clear", seasonKind, label: "Daytime" };
   }
 
   if (pref === "off") {
@@ -1486,8 +1532,9 @@ export function applyAmbientSessionBackground(): {
       body.setAttribute("data-atmos", "off");
       body.removeAttribute("data-atmos-time");
       body.removeAttribute("data-atmos-weather");
+      body.removeAttribute("data-atmos-season");
     }
-    return { pref, timeSlot: "off", weatherKind: "clear", label: "Solid Theme" };
+    return { pref, timeSlot: "off", weatherKind: "clear", seasonKind, label: "Solid Theme" };
   }
 
   const autoSlot = getTimeSessionSlot();
@@ -1499,6 +1546,13 @@ export function applyAmbientSessionBackground(): {
     weatherKind = "clear";
   } else if (pref === "rain" || pref === "storm") {
     weatherKind = pref;
+  } else if (pref === "christmas" || pref === "amihan") {
+    weatherKind = weatherKind === "storm" ? "rain" : "clear";
+  } else if (pref === "newyear") {
+    timeSlot = "midnight";
+    weatherKind = "clear";
+  } else if (pref === "rainy") {
+    weatherKind = "rain";
   }
 
   const timeNames: Record<TimeSessionSlot, string> = {
@@ -1514,18 +1568,29 @@ export function applyAmbientSessionBackground(): {
     rain: "Rainy",
     storm: "Stormy",
   };
-  const label = `${timeNames[timeSlot]} · ${weatherNames[weatherKind]}`;
-  const sig = `${pref}|${timeSlot}|${weatherKind}`;
+  const seasonNames: Record<SeasonAtmosphereKind, string> = {
+    christmas: "❄️ Christmas",
+    newyear: "🎆 New Year",
+    valentine: "🌸 Valentine",
+    holyweek: "🕯️ Holy Week",
+    allsaints: "🌾 All Saints",
+    summer: "🌴 Summer",
+    rainy: "🌧️ Habagat",
+    amihan: "🍃 Amihan",
+  };
+  const label = `${timeNames[timeSlot]} · ${weatherNames[weatherKind]} · ${seasonNames[seasonKind]}`;
+  const sig = `${pref}|${timeSlot}|${weatherKind}|${seasonKind}`;
 
   if (sig !== lastAmbientSig) {
     lastAmbientSig = sig;
     body.setAttribute("data-atmos", pref);
     body.setAttribute("data-atmos-time", timeSlot);
     body.setAttribute("data-atmos-weather", weatherKind);
+    body.setAttribute("data-atmos-season", seasonKind);
   }
   const pillEl = $("liveAtmospherePill");
   if (pillEl && pillEl.textContent !== label) pillEl.textContent = label;
-  return { pref, timeSlot, weatherKind, label };
+  return { pref, timeSlot, weatherKind, seasonKind, label };
 }
 
 export function startClock(): void {
@@ -1533,7 +1598,7 @@ export function startClock(): void {
     if (!force && document.hidden) return;
     const el = $("liveClock");
     if (el) {
-      const nextStr = new Date().toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" });
+      const nextStr = format12hFullDateTime();
       if (nextStr !== lastClockStr) {
         lastClockStr = nextStr;
         el.textContent = nextStr;
@@ -1953,6 +2018,7 @@ export function initSettingsWiring(): void {
   $("settingDecor")?.addEventListener("change", () => {
     localStorage.setItem("eesi-decor", ($("settingDecor") as HTMLSelectElement).value);
     renderDecor();
+    applyAmbientSessionBackground();
   });
   $("settingFont")?.addEventListener("change", () => {
     localStorage.setItem("eesi-font", ($("settingFont") as HTMLSelectElement).value);
@@ -2040,12 +2106,14 @@ export function initSettingsWiring(): void {
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") { lastHiddenAt = Date.now(); return; }
+    const isHidden = document.visibilityState === "hidden";
+    document.body?.classList.toggle("atmos-paused", isHidden);
+    if (isHidden) { lastHiddenAt = Date.now(); return; }
     if (lastHiddenAt && Date.now() - lastHiddenAt > 30000) showPinLock();
     applyAmbientSessionBackground();
     const clockEl = $("liveClock");
     if (clockEl) {
-      const nextStr = new Date().toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" });
+      const nextStr = format12hFullDateTime();
       if (nextStr !== lastClockStr) { lastClockStr = nextStr; clockEl.textContent = nextStr; }
     }
     void updateLiveWeather();

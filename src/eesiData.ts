@@ -5,6 +5,7 @@ import {
   face,
   fmtDate,
   fmtDay,
+  fmtTime12h,
   getDeletedForMeSet,
   hooks,
   isAdmin,
@@ -14,11 +15,13 @@ import {
   isSiteMetaNotice,
   isTimePicAccessNotice,
   isWithinSelfActionWindow,
+  localDateKey,
   parsePayslipFromAppNotice,
   parseSiteMetaFromAppNotice,
   parseStoryFromAppNotice,
   parseTimeLogFromAppNotice,
   parseTimePicAccessFromAppNotice,
+  parseTravelFromAppNotice,
   profileName,
   profileOf,
   rebuildProfileIndex,
@@ -33,6 +36,7 @@ import {
   val,
 } from "./eesiTypes";
 import { setOptions, importLibrary } from "@googlemaps/js-api-loader";
+import { MarkerClusterer, SuperClusterAlgorithm } from "@googlemaps/markerclusterer";
 import { notifyWeatherOfGpsUpdate, triggerAlert, triggerMentionAlert } from "./eesiSettings";
 
 /* ==================== NETWORK STATUS (STRICT ONLINE MODE) ==================== */
@@ -103,6 +107,7 @@ export function saveLastView(scrollPos?: number): void {
       unitsTab: runtime.unitsTab,
       dtrTab: runtime.currentDtrTab,
       noteTab: runtime.currentNoteTab,
+      travelMode: runtime.travelMode,
       activeThread: state.activeThread || null,
       scrollY: sy,
     }));
@@ -122,6 +127,9 @@ export async function restoreLastView(): Promise<void> {
         b.classList.toggle("active", b.dataset.unitsRegion === runtime.unitsRegion)
       );
     }
+    if (saved.travelMode && ["flight", "ship", "bookings"].includes(saved.travelMode)) {
+      runtime.travelMode = saved.travelMode;
+    }
     if (saved.dtrTab) {
       const safeDtrTab = saved.dtrTab === "time_pics" && !canViewTimePictures() ? "fill" : saved.dtrTab;
       hooks.dtrTab(safeDtrTab);
@@ -134,10 +142,34 @@ export async function restoreLastView(): Promise<void> {
       );
     }
     if (saved.page === "reports") {
-      if (saved.reportsView === "search") $("reportSearchTab")?.click();
-      else if (saved.reportsView === "pms-records" && isManager()) $("pmsRecordsTab")?.click();
-      else if (saved.reportsView === "checklist" && !isManager()) {
-        (document.querySelector('#reportTypeTabs [data-report-type="checklist"]') as HTMLElement | null)?.click();
+      if (saved.reportsView === "search") {
+        runtime.reportsViewMode = "search";
+        document.querySelectorAll("#reportTypeTabs .tab").forEach(x => x.classList.remove("active"));
+        $("reportSearchTab")?.classList.add("active");
+        $("reportContent")?.classList.add("hidden");
+        $("pmsReportContent")?.classList.add("hidden");
+        $("pmsChecklistPanel")?.classList.add("hidden");
+        $("searchView")?.classList.remove("hidden");
+      } else if (saved.reportsView === "pms-records" && isManager()) {
+        runtime.reportsViewMode = "pms-records";
+        document.querySelectorAll("#reportTypeTabs .tab").forEach(x => x.classList.remove("active"));
+        $("pmsRecordsTab")?.classList.add("active");
+        $("reportContent")?.classList.add("hidden");
+        $("searchView")?.classList.add("hidden");
+        $("pmsChecklistPanel")?.classList.add("hidden");
+        $("pmsReportContent")?.classList.remove("hidden");
+        $("pmsRecordsView")?.classList.remove("hidden");
+        $("pmsChecklistView")?.classList.add("hidden");
+      } else if (saved.reportsView === "checklist" && !isManager()) {
+        state.reportType = "checklist";
+        runtime.reportsViewMode = "checklist";
+        document.querySelectorAll("#reportTypeTabs .tab").forEach(x => x.classList.remove("active"));
+        document.querySelector('#reportTypeTabs [data-report-type="checklist"]')?.classList.add("active");
+        $("reportContent")?.classList.add("hidden");
+        $("searchView")?.classList.add("hidden");
+        $("pmsReportContent")?.classList.remove("hidden");
+        $("pmsRecordsView")?.classList.add("hidden");
+        $("pmsChecklistView")?.classList.remove("hidden");
       }
     }
     const targetPage =
@@ -309,7 +341,8 @@ export function resetDataLoadFlags(): void {
   runtime.dtrNightshiftColMissing = false;
   runtime.empLocAccColMissing = false;
   runtime.storiesTableMissing = false;
-  runtime.notificationDismissalsTableMissing = false;
+  runtime.payslipsTableMissing = false;
+  runtime.travelBookingsTableMissing = false;
   runtime.sitesExtraColsMissing = false;
   runtime.siteDistances = {};
   runtime.siteDistanceOriginKey = "";
@@ -662,6 +695,9 @@ export async function loadAppNotifications(): Promise<void> {
   if (runtime.payslipsTableMissing) {
     syncPayslipsFromAppNotices();
   }
+  if (runtime.travelBookingsTableMissing) {
+    syncTravelFromAppNotices();
+  }
   if (runtime.appSettingsTableMissing) {
     syncTimePhotoAccessFromAppNotices();
   }
@@ -784,7 +820,7 @@ export async function loadSchedules(): Promise<void> {
     const body = [
       s.title || "Schedule",
       s.scheduled_date ? fmtDay(s.scheduled_date) : "",
-      s.time_in ? String(s.time_in) : "",
+      s.time_in ? fmtTime12h(s.time_in) : "",
     ].filter(Boolean).join(" · ");
     const seenKey = `sched:${s.id}:${scheduleSignature(s)}`;
     markMentionSeen(seenKey);
@@ -921,7 +957,7 @@ function applyTimeLogRows(rows: any[]): void {
     const r = incoming[0];
     const lbl = r.mode === "time_out" ? "Time Out" : "Time In";
     const who = r.sender_name || profileName(r.user_id);
-    const when = r.time_12 || r.time_24 ? " (" + (r.time_12 || r.time_24) + ")" : "";
+    const when = r.time_12 || r.time_24 ? " (" + (r.time_12 || fmtTime12h(r.time_24)) + ")" : "";
     const where = r.location ? " · " + r.location : "";
     const msg = who + " uploaded " + lbl + when + where;
     triggerAlert((r.mode === "time_out" ? "🔴 " : "🟢 ") + lbl + " Uploaded", msg, [200, 100, 200]);
@@ -1089,6 +1125,62 @@ export async function loadPayslips(): Promise<void> {
     await loadAppNotifications();
   } else {
     syncPayslipsFromAppNotices();
+  }
+}
+
+export function getLocalTravelBookingsKey(): string {
+  return "eesi-travel-bookings:" + (state.userId || "anon");
+}
+
+function applyTravelBookingRows(rows: any[]): void {
+  let localRows: any[] = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(getLocalTravelBookingsKey()) || "[]");
+    if (Array.isArray(parsed)) localRows = parsed;
+  } catch {}
+  const merged = [...(rows || [])];
+  localRows.forEach(lr => {
+    if (!lr || !lr.id) return;
+    if (!merged.some(r => String(r.id) === String(lr.id))) merged.push(lr);
+  });
+  merged.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+  state.travelBookings = merged;
+  if (!runtime.batchLoading && runtime.currentPage === "travel") {
+    hooks.renderTravel?.();
+  }
+}
+
+function syncTravelFromAppNotices(): void {
+  const rows = (state.appNotifications || [])
+    .map((n: any) => parseTravelFromAppNotice(n))
+    .filter(Boolean);
+  applyTravelBookingRows(rows);
+}
+
+export async function loadTravelBookings(): Promise<void> {
+  if (!state.userId) return;
+  if (!runtime.travelBookingsTableMissing) {
+    const { data, error } = await runtime.client
+      .from("travel_bookings")
+      .select("id,user_id,passenger_name,travel_mode,carrier,origin_code,origin_name,destination_code,destination_name,departure_date,return_date,departure_time_12,arrival_time_12,cabin_class,passengers,estimated_fare,booking_reference,booking_url,notes,status,created_at,updated_at")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (!error) {
+      runtime.travelBookingsTableMissing = false;
+      applyTravelBookingRows(data || []);
+      return;
+    }
+    if (!isMissingTableError(error)) {
+      console.warn("Could not load travel_bookings:", error?.message || error);
+      applyTravelBookingRows([]);
+      return;
+    }
+    runtime.travelBookingsTableMissing = true;
+  }
+  if (!appNotificationsLoaded) {
+    await loadAppNotifications();
+  } else {
+    syncTravelFromAppNotices();
   }
 }
 
@@ -1419,6 +1511,7 @@ const RELOADERS: Record<string, () => Promise<any> | any> = {
   user_blocks: () => loadBlockedUsers(),
   stories: () => loadStories(),
   payslips: () => loadPayslips(),
+  travel_bookings: () => loadTravelBookings(),
   app_settings: () => loadTimePhotoAccessSetting(),
   employee_locations: () => { if (isManager()) return loadLiveMap(); },
 };
@@ -1445,7 +1538,7 @@ function queueReload(table: string): void {
         triggerAlert("⏳ Pending Registration", "A new user is waiting for approval.", [200, 100, 200]);
       }
     }
-  }, 280);
+  }, 80);
 }
 
 export function stopLocationWatch(): void {
@@ -1507,11 +1600,11 @@ export function startLive(): void {
     const key = [...onlineIds()].sort().join(",");
     if (key === lastOnlineKey) return;
     lastOnlineKey = key;
-    hooks.renderOnline();
-    hooks.renderMembers();
     hooks.renderHome();
-    hooks.renderChatList();
-    hooks.renderLiveOnlineMembers?.();
+    if (runtime.currentPage === "online") hooks.renderOnline();
+    else if (runtime.currentPage === "members") hooks.renderMembers();
+    else if (runtime.currentPage === "chat") hooks.renderChatList();
+    else if (runtime.currentPage === "live-map") hooks.renderLiveOnlineMembers?.();
   });
   presence.subscribe(async (status: string) => {
     if (status === "SUBSCRIBED") {
@@ -1549,6 +1642,7 @@ export async function reloadEverything(): Promise<void> {
       loadPmsRecords(),
       loadStories(),
       loadPayslips(),
+      loadTravelBookings(),
     ]);
     await Promise.all([
       loadUnread(),
@@ -2056,7 +2150,282 @@ export function setLiveMapFilter(filter: string): void {
     btn.classList.toggle("active", btn.dataset.livemapFilter === runtime.liveMapFilter)
   );
   renderLiveOnlineMembersList();
+  renderLiveRegionChart();
   loadLiveMap({ fit: true });
+}
+
+export function setLiveMapView(view: "both" | "map" | "chart"): void {
+  const normalized: "both" | "map" | "chart" = view === "map" || view === "chart" ? view : "both";
+  runtime.liveMapView = normalized;
+  document.querySelectorAll<HTMLElement>("[data-livemap-view]").forEach(btn =>
+    btn.classList.toggle("active", btn.dataset.livemapView === normalized)
+  );
+  $("liveRegionChartCard")?.classList.toggle("hidden", normalized === "map");
+  $("liveMapCardWrap")?.classList.toggle("hidden", normalized === "chart");
+  if (normalized !== "chart" && liveMapInstance) {
+    setTimeout(() => {
+      try { google.maps.event.trigger(liveMapInstance!, "resize"); } catch {}
+    }, 30);
+  }
+  if (normalized !== "map") {
+    renderLiveRegionChart();
+  }
+}
+
+export function selectLiveRegionChartBar(region: string): void {
+  runtime.liveChartSelectedRegion = runtime.liveChartSelectedRegion === region ? "" : region;
+  renderLiveRegionChart();
+}
+
+export function renderLiveRegionChart(): void {
+  const chartEl = $("liveRegionBarChart");
+  const totalBadge = $("live24hTotalBadge");
+  const drillEl = $("liveRegionChartMembers");
+  if (!chartEl) return;
+
+  if (!isManager()) {
+    chartEl.innerHTML = "";
+    if (drillEl) drillEl.innerHTML = "";
+    return;
+  }
+
+  const now = Date.now();
+  const cutoff24h = now - 24 * 60 * 60 * 1000;
+  const todayIsoStr = localDateKey(new Date());
+  const yestDt = new Date();
+  yestDt.setDate(yestDt.getDate() - 1);
+  const yestIsoStr = localDateKey(yestDt);
+  const filter = runtime.liveMapFilter || "all";
+
+  const matchesRoleFilter = (uid: string, fresh5m: boolean): boolean => {
+    const userRole = state.roles[uid]?.app_role || "employee";
+    if (filter === "live") return fresh5m;
+    if (filter === "technician" || filter === "representative" || filter === "employee") {
+      return userRole === filter;
+    }
+    return true;
+  };
+
+  type ActiveMemberEntry = {
+    userId: string;
+    name: string;
+    roleText: string;
+    region: "Luzon" | "Visayas" | "Mindanao";
+    lastAt: number;
+    fresh5m: boolean;
+    source: string;
+    hasGps: boolean;
+  };
+
+  const activeByUser = new Map<string, ActiveMemberEntry>();
+  const siteByName = new Map<string, any>();
+  (state.sites || []).forEach(s => {
+    if (s?.name) siteByName.set(String(s.name).trim().toLowerCase(), s);
+  });
+
+  const recordMember = (
+    uid: string,
+    ts: number,
+    region: "Luzon" | "Visayas" | "Mindanao",
+    source: string,
+    hasGps = false
+  ) => {
+    if (!uid || !Number.isFinite(ts) || ts < cutoff24h) return;
+    const p = profileOf(uid);
+    const fresh5m = now - ts <= LIVE_STALE_MS;
+    const existing = activeByUser.get(uid);
+    if (!existing || ts >= existing.lastAt || (!existing.hasGps && hasGps)) {
+      activeByUser.set(uid, {
+        userId: uid,
+        name: p?.full_name || profileName(uid) || "Member",
+        roleText: roleLabel(state.roles[uid]?.app_role || "employee"),
+        region,
+        lastAt: Math.max(ts, existing?.lastAt || 0),
+        fresh5m: fresh5m || Boolean(existing?.fresh5m),
+        source: hasGps ? source : (existing?.hasGps ? existing.source : source),
+        hasGps: hasGps || Boolean(existing?.hasGps),
+      });
+    }
+  };
+
+  // 1) GPS updates in the last 24h (from DB + local watch)
+  const locRows = [...liveAllLocationRows];
+  if (state.userId && lastKnownCoords) {
+    const me = String(state.userId);
+    const idx = locRows.findIndex((r: any) => String(r.user_id) === me);
+    const localSample = {
+      user_id: me,
+      latitude: lastKnownCoords.lat,
+      longitude: lastKnownCoords.lng,
+      updated_at: new Date(lastKnownCoords.updatedAt).toISOString(),
+    };
+    if (idx < 0) locRows.push(localSample);
+    else if (lastKnownCoords.updatedAt > new Date(locRows[idx].updated_at || 0).getTime()) locRows[idx] = localSample;
+  }
+
+  locRows.forEach((row: any) => {
+    const uid = String(row?.user_id || "");
+    const ts = new Date(row?.updated_at || 0).getTime();
+    if (!uid || !Number.isFinite(ts) || ts < cutoff24h) return;
+    const p = profileOf(uid);
+    const lat = Number(row.latitude);
+    const lng = Number(row.longitude);
+    const reg = inferPhRegionFromTextOrCoords(
+      [p?.area, p?.team].filter(Boolean).join(" "),
+      Number.isFinite(lat) ? lat : undefined,
+      Number.isFinite(lng) ? lng : undefined
+    );
+    recordMember(uid, ts, reg, "GPS", true);
+  });
+
+  // 2) Time In / Out logs within last 24h
+  (state.dtrTimeLogs || []).forEach((log: any) => {
+    const uid = String(log?.user_id || "");
+    const ts = new Date(log?.created_at || 0).getTime();
+    if (!uid || !Number.isFinite(ts) || ts < cutoff24h) return;
+    const p = profileOf(uid);
+    const matchedSite = siteByName.get(String(log?.location || "").trim().toLowerCase());
+    const reg = (matchedSite?.region as "Luzon" | "Visayas" | "Mindanao") ||
+      inferPhRegionFromTextOrCoords([log?.location, p?.area, p?.team].filter(Boolean).join(" "));
+    recordMember(uid, ts, reg, "DTR Photo", false);
+  });
+
+  // 3) DTR entries logged today / yesterday (within 24h window)
+  (state.dtrs || []).forEach((d: any) => {
+    const uid = String(d?.user_id || "");
+    const wd = String(d?.work_date || "");
+    const createdTs = new Date(d?.created_at || 0).getTime();
+    const within24h = (Number.isFinite(createdTs) && createdTs >= cutoff24h) || wd === todayIsoStr || wd === yestIsoStr;
+    if (!uid || !within24h) return;
+    const p = profileOf(uid);
+    const matchedSite = siteByName.get(String(d?.location || "").trim().toLowerCase());
+    const reg = (matchedSite?.region as "Luzon" | "Visayas" | "Mindanao") ||
+      inferPhRegionFromTextOrCoords([d?.location, p?.area, p?.team].filter(Boolean).join(" "));
+    const effectiveTs = Number.isFinite(createdTs) && createdTs >= cutoff24h ? createdTs : (wd === todayIsoStr ? now - 60000 : cutoff24h + 60000);
+    recordMember(uid, effectiveTs, reg, "DTR", false);
+  });
+
+  // 4) Currently online presence members
+  const onIds = onlineIds();
+  onIds.forEach(uid => {
+    const p = profileOf(uid);
+    const reg = inferPhRegionFromTextOrCoords([p?.area, p?.team].filter(Boolean).join(" "));
+    recordMember(uid, now, reg, "Online", false);
+  });
+
+  const allActive = [...activeByUser.values()].filter(m => matchesRoleFilter(m.userId, m.fresh5m));
+
+  const regions: Array<{ name: "Luzon" | "Visayas" | "Mindanao"; color: string; glow: string }> = [
+    { name: "Luzon", color: "#3b82f6", glow: "rgba(59,130,246,.38)" },
+    { name: "Visayas", color: "#10b981", glow: "rgba(16,185,129,.38)" },
+    { name: "Mindanao", color: "#f59e0b", glow: "rgba(245,158,11,.38)" },
+  ];
+
+  const stats = regions.map(r => {
+    const members = allActive
+      .filter(m => m.region === r.name)
+      .sort((a, b) => b.lastAt - a.lastAt || a.name.localeCompare(b.name));
+    const live5mCount = members.filter(m => m.fresh5m).length;
+    return { ...r, members, count: members.length, live5mCount };
+  });
+
+  const total24h = allActive.length;
+  const maxCount = Math.max(1, ...stats.map(s => s.count));
+  const axisTop = Math.max(4, Math.ceil(maxCount / 2) * 2);
+
+  if (totalBadge) {
+    totalBadge.textContent = `${total24h} Active (24h)`;
+  }
+
+  const svgW = 520;
+  const svgH = 196;
+  const padL = 36;
+  const padR = 16;
+  const padT = 26;
+  const padB = 34;
+  const plotW = svgW - padL - padR;
+  const plotH = svgH - padT - padB;
+  const colW = plotW / stats.length;
+  const barW = Math.min(76, colW * 0.52);
+
+  const yTicks = [0, Math.round(axisTop / 2), axisTop];
+  const gridLinesSvg = yTicks.map(tick => {
+    const y = padT + plotH - (tick / axisTop) * plotH;
+    return (
+      `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${svgW - padR}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.22)" stroke-dasharray="3 3" />` +
+      `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="11" font-weight="600">${tick}</text>`
+    );
+  }).join("");
+
+  const barsSvg = stats.map((st, idx) => {
+    const cx = padL + colW * idx + colW / 2;
+    const x = cx - barW / 2;
+    const rawH = st.count > 0 ? Math.max(8, (st.count / axisTop) * plotH) : 3;
+    const y = padT + plotH - rawH;
+    const isSel = runtime.liveChartSelectedRegion === st.name;
+    const stroke = isSel ? "#ffffff" : "rgba(255,255,255,0.25)";
+    const pct = total24h > 0 ? Math.round((st.count / total24h) * 100) : 0;
+    return (
+      `<g class="live-region-bar-group" style="cursor:pointer;" onclick="selectLiveRegionChartBar('${st.name}')">` +
+        `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${rawH.toFixed(1)}" rx="8" fill="url(#regGrad-${st.name})" stroke="${stroke}" stroke-width="${isSel ? 2.5 : 1}" />` +
+        `<text x="${cx.toFixed(1)}" y="${Math.max(14, y - 7).toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="13" font-weight="800">${st.count}${total24h ? ` (${pct}%)` : ""}</text>` +
+        `<text x="${cx.toFixed(1)}" y="${svgH - 12}" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="700">${st.name}</text>` +
+      `</g>`
+    );
+  }).join("");
+
+  const chartHtml =
+    `<div style="width:100%;overflow:hidden;">` +
+      `<svg viewBox="0 0 ${svgW} ${svgH}" width="100%" height="196" role="img" aria-label="Active team members per region over the last 24 hours" style="display:block;max-height:210px;">` +
+        `<defs>` +
+          `<linearGradient id="regGrad-Luzon" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#60a5fa"/><stop offset="100%" stop-color="#1d4ed8"/></linearGradient>` +
+          `<linearGradient id="regGrad-Visayas" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#059669"/></linearGradient>` +
+          `<linearGradient id="regGrad-Mindanao" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#d97706"/></linearGradient>` +
+        `</defs>` +
+        gridLinesSvg +
+        `<line x1="${padL}" y1="${padT + plotH}" x2="${svgW - padR}" y2="${padT + plotH}" stroke="rgba(148,163,184,0.45)" stroke-width="1.2" />` +
+        barsSvg +
+      `</svg>` +
+    `</div>` +
+    `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;">` +
+      stats.map(st => {
+        const isSel = runtime.liveChartSelectedRegion === st.name;
+        return (
+          `<button type="button" class="${isSel ? "btn small-btn" : "gray small-btn"}" style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 6px;" onclick="selectLiveRegionChartBar('${st.name}')">` +
+            `<span style="font-size:12px;font-weight:800;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${st.color};margin-right:4px;"></span>${st.name}</span>` +
+            `<span style="font-size:11px;opacity:.9;">${st.count} active · ${st.live5mCount} live</span>` +
+          `</button>`
+        );
+      }).join("") +
+    `</div>`;
+
+  if (chartEl.dataset.lastHtml !== chartHtml) {
+    chartEl.dataset.lastHtml = chartHtml;
+    chartEl.innerHTML = chartHtml;
+  }
+
+  if (drillEl) {
+    const picked = stats.find(s => s.name === runtime.liveChartSelectedRegion);
+    if (!picked) {
+      drillEl.classList.add("hidden");
+      drillEl.innerHTML = "";
+    } else {
+      drillEl.classList.remove("hidden");
+      drillEl.innerHTML =
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">` +
+          `<b>📍 ${esc(picked.name)} — ${picked.count} Active Member(s) in Last 24h</b>` +
+          `<button type="button" class="gray small-btn" onclick="selectLiveRegionChartBar('${esc(picked.name)}')">Hide</button>` +
+        `</div>` +
+        (picked.members.length
+          ? picked.members.map(m =>
+              `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-top:1px dashed rgba(148,163,184,.2);font-size:12px;">` +
+                `<span><b>${esc(m.name)}</b> <span class="badge">${esc(m.roleText)}</span> <small class="muted">· ${esc(m.source)} (${esc(formatAgeLabel(new Date(m.lastAt).toISOString()))})</small></span>` +
+                (m.hasGps ? `<button type="button" class="btn small-btn" onclick="focusLiveEmployee('${esc(m.userId)}')">📍 Focus</button>` : `<span class="muted">${m.fresh5m ? "🟢 Live" : "24h"}</span>`) +
+              `</div>`
+            ).join("")
+          : `<div class="muted" style="font-size:12px;">No active members recorded in ${esc(picked.name)} in the last 24 hours.</div>`);
+    }
+  }
 }
 
 async function ensureLiveMap(): Promise<google.maps.Map | null> {
@@ -2299,6 +2668,7 @@ export async function loadLiveMap(opts: { fit?: boolean } = {}): Promise<void> {
 
     liveAllLocationRows = allRows;
     renderLiveOnlineMembersList();
+    renderLiveRegionChart();
 
     const [{ AdvancedMarkerElement }, map] = await Promise.all([
       loadGoogleMapsLibraries(),
@@ -2378,7 +2748,7 @@ export async function loadLiveMap(opts: { fit?: boolean } = {}): Promise<void> {
     const freshCount = items.filter(i => i.fresh).length;
     if (statusEl) {
       const nextStatus =
-        items.length + " shown (" + freshCount + " live in last 5 min) · Auto-refresh every 5s · Last reload " + new Date().toLocaleTimeString();
+        items.length + " shown (" + freshCount + " live in last 5 min) · Auto-refresh every 5s · Last reload " + new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true });
       if (statusEl.textContent !== nextStatus) statusEl.textContent = nextStatus;
     }
     if (listEl) {
@@ -2399,6 +2769,7 @@ export async function loadLiveMap(opts: { fit?: boolean } = {}): Promise<void> {
   } catch (err: any) {
     if (statusEl) statusEl.textContent = "Could not load Google Live Map: " + (err?.message || err);
     renderLiveOnlineMembersList();
+    renderLiveRegionChart();
   } finally {
     liveBusy = false;
   }
@@ -2410,6 +2781,9 @@ let siteMapMarker: google.maps.marker.AdvancedMarkerElement | null = null;
 let siteOriginMarker: google.maps.marker.AdvancedMarkerElement | null = null;
 let siteMapInfoWindow: google.maps.InfoWindow | null = null;
 let siteMapPolylines: google.maps.Polyline[] = [];
+let siteMarkerClusterer: MarkerClusterer | null = null;
+let siteClusterMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
+let siteLastClusterArgs: { excludeSiteId?: string | null; fitAll?: boolean } | null = null;
 let siteLastDestPos: { lat: number; lng: number } | null = null;
 let siteLastRouteBounds: google.maps.LatLngBounds | null = null;
 const siteLocationCache = new Map<
@@ -2498,6 +2872,199 @@ async function ensureSiteMapInstance(containerId: string) {
   return { container, ...libs };
 }
 
+function buildSiteClusterBadgeElement(count: number): HTMLElement {
+  const size = count >= 10 ? 48 : 42;
+  const el = document.createElement("div");
+  el.textContent = String(count);
+  el.title = `${count} sites in this area — tap to zoom in`;
+  el.style.cssText =
+    `width:${size}px;height:${size}px;border-radius:50%;display:grid;place-items:center;` +
+    `font-weight:900;font-size:${count >= 100 ? 13 : 15}px;color:#ffffff;cursor:pointer;` +
+    `background:linear-gradient(135deg,#1e6cf2,#0ea5e9);` +
+    `border:3px solid #ffffff;box-shadow:0 0 0 5px rgba(30,108,242,0.28),0 6px 16px rgba(0,0,0,0.45);`;
+  return el;
+}
+
+function clearSiteClusterLayer(): void {
+  if (siteMarkerClusterer) {
+    try { siteMarkerClusterer.clearMarkers(); } catch {}
+    try { siteMarkerClusterer.setMap(null); } catch {}
+    siteMarkerClusterer = null;
+  }
+  siteClusterMarkers.forEach(m => {
+    try { m.map = null; } catch {}
+  });
+  siteClusterMarkers = [];
+}
+
+function updateSiteMapClusterButton(): void {
+  const btn = $("siteMapClusterToggleBtn");
+  if (!btn) return;
+  const on = Boolean(runtime.siteMapClusterEnabled);
+  btn.textContent = on ? "🧩 Cluster: ON" : "📍 Cluster: OFF";
+  btn.classList.toggle("active", on);
+}
+
+export async function renderClusteredSiteMarkers(opts: {
+  excludeSiteId?: string | null;
+  fitAll?: boolean;
+  resolveMissing?: boolean;
+} = {}): Promise<{ totalPinned: number; cityCount: number }> {
+  if (!siteMapInstance) return { totalPinned: 0, cityCount: 0 };
+  siteLastClusterArgs = { excludeSiteId: opts.excludeSiteId ?? null, fitAll: Boolean(opts.fitAll) };
+  const { AdvancedMarkerElement, InfoWindow, LatLngBounds, Place } = await loadGoogleMapsLibraries();
+  if (!siteMapInfoWindow) siteMapInfoWindow = new InfoWindow();
+
+  clearSiteClusterLayer();
+
+  const sitesPool = [...(state.sites || [])];
+  if (opts.resolveMissing) {
+    const missing = sitesPool.filter(s => {
+      const lat = Number(s?.latitude);
+      const lng = Number(s?.longitude);
+      return !(s?.latitude !== null && s?.latitude !== undefined && s?.longitude !== null && s?.longitude !== undefined && Number.isFinite(lat) && Number.isFinite(lng));
+    });
+    for (let i = 0; i < Math.min(missing.length, 16); i += 4) {
+      const batch = missing.slice(i, i + 4);
+      await Promise.all(
+        batch.map(async site => {
+          const { primary, fallbacks } = buildSiteCandidates(site);
+          const res = await resolveCoordsByQueries(Place, primary, site.name, fallbacks, site);
+          if (res && Number.isFinite(res.lat) && Number.isFinite(res.lng)) {
+            site.latitude = res.lat;
+            site.longitude = res.lng;
+          }
+        })
+      );
+    }
+  }
+
+  const targetSites = sitesPool.filter(s => {
+    if (opts.excludeSiteId && String(s.id) === String(opts.excludeSiteId)) return false;
+    const lat = Number(s?.latitude);
+    const lng = Number(s?.longitude);
+    return s?.latitude !== null && s?.latitude !== undefined && s?.longitude !== null && s?.longitude !== undefined && Number.isFinite(lat) && Number.isFinite(lng);
+  });
+
+  const bounds = new LatLngBounds();
+  const cities = new Set<string>();
+  const clusterMarkers: google.maps.marker.AdvancedMarkerElement[] = [];
+
+  targetSites.forEach(site => {
+    const pos = { lat: Number(site.latitude), lng: Number(site.longitude) };
+    bounds.extend(pos);
+    if (site.city) cities.add(String(site.city).trim().toLowerCase());
+    const isSelected = Boolean(runtime.selectedSiteId && String(site.id) === String(runtime.selectedSiteId));
+    const marker = new AdvancedMarkerElement({
+      map: runtime.siteMapClusterEnabled ? undefined : siteMapInstance!,
+      position: pos,
+      title: String(site.name || "Work Site"),
+      content: buildSitePinElement(String(site.name || "Work Site"), isSelected),
+    });
+    const dist = runtime.siteDistances[String(site.id)];
+    const distLine = dist?.status === "ready" && dist.distanceText
+      ? `<div style="margin-top:3px;color:#15803d;font-weight:700;">🚗 ${esc(dist.distanceText)}${dist.durationText ? ` · ${esc(dist.durationText)}` : ""}</div>`
+      : "";
+    const unitsCount = (state.units || []).filter(u => String(u.site_id) === String(site.id)).length;
+    const infoHtml =
+      `<div style="font-size:13px;line-height:1.4;min-width:190px;">` +
+        `<b>${esc(site.name || "Work Site")}</b>` +
+        (site.city || site.region ? `<br><span style="color:#475569;">${esc([site.city, site.region].filter(Boolean).join(" · "))}</span>` : "") +
+        (site.address ? `<br><small style="color:#64748b;">${esc(site.address)}</small>` : "") +
+        distLine +
+        `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">` +
+          `<button type="button" style="padding:4px 9px;border-radius:8px;border:0;background:#1e6cf2;color:#fff;font-weight:700;font-size:11.5px;cursor:pointer;" onclick="openSiteOnMap('${esc(site.id)}')">🧭 Route Here</button>` +
+          `<button type="button" style="padding:4px 9px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-weight:700;font-size:11.5px;cursor:pointer;" onclick="closeSiteMapOverlay();openSiteUnitsOverlay('${esc(site.id)}')">🛗 Units (${unitsCount})</button>` +
+        `</div>` +
+      `</div>`;
+    marker.addListener("click", () => {
+      if (!siteMapInstance || !siteMapInfoWindow) return;
+      siteMapInfoWindow.setContent(infoHtml);
+      siteMapInfoWindow.open({ map: siteMapInstance, anchor: marker });
+    });
+    clusterMarkers.push(marker);
+  });
+
+  siteClusterMarkers = clusterMarkers;
+  updateSiteMapClusterButton();
+
+  if (runtime.siteMapClusterEnabled && clusterMarkers.length) {
+    siteMarkerClusterer = new MarkerClusterer({
+      map: siteMapInstance,
+      markers: clusterMarkers,
+      algorithm: new SuperClusterAlgorithm({ radius: 68, maxZoom: 15 }),
+      renderer: {
+        render: ({ count, position }) =>
+          new AdvancedMarkerElement({
+            position,
+            content: buildSiteClusterBadgeElement(count),
+            zIndex: 1000 + count,
+          }),
+      },
+    });
+  }
+
+  if (opts.fitAll && targetSites.length) {
+    if (targetSites.length === 1) {
+      siteMapInstance.setCenter({ lat: Number(targetSites[0].latitude), lng: Number(targetSites[0].longitude) });
+      siteMapInstance.setZoom(15);
+    } else {
+      siteMapInstance.fitBounds(bounds, 48);
+    }
+  }
+
+  return { totalPinned: targetSites.length, cityCount: cities.size };
+}
+
+export function toggleSiteMapCluster(): void {
+  runtime.siteMapClusterEnabled = !runtime.siteMapClusterEnabled;
+  updateSiteMapClusterButton();
+  if (siteMapInstance && siteLastClusterArgs) {
+    void renderClusteredSiteMarkers(siteLastClusterArgs);
+  }
+}
+
+export async function openAllSitesClusteredMap(): Promise<void> {
+  if (runtime.currentPage !== "sites") {
+    hooks.go?.("sites", { skipScrollReset: true });
+  }
+  $("siteMapOverlay")?.classList.remove("hidden");
+  $("siteMapCard")?.classList.remove("hidden");
+  const ttl = $("siteMapTitle");
+  if (ttl) ttl.textContent = "📍 All Work Sites (Clustered Map)";
+  const statusEl = $("siteMapStatus");
+  const dirBox = $("siteMapDirections");
+  if (statusEl) statusEl.textContent = "Clustering work sites across the Philippines…";
+  if (dirBox) dirBox.innerHTML = "";
+  lastSiteMapArgs = null;
+  siteLastDestPos = null;
+  clearSiteMapPolylines();
+  if (siteMapMarker) siteMapMarker.map = null;
+  if (siteOriginMarker) siteOriginMarker.map = null;
+
+  try {
+    initSiteMapControls();
+    await ensureSiteMapInstance("siteGoogleMap");
+    if (!siteMapInstance) return;
+    try { google.maps.event.trigger(siteMapInstance, "resize"); } catch {}
+    const res = await renderClusteredSiteMarkers({ excludeSiteId: null, fitAll: true, resolveMissing: true });
+    if (statusEl) {
+      statusEl.textContent = res.totalPinned
+        ? `🧩 Showing ${res.totalPinned} pinned site(s)${res.cityCount ? ` across ${res.cityCount} city/cities` : ""} · Close pins automatically cluster together. Tap any cluster to zoom in or tap a pin to route.`
+        : "No site coordinates resolved yet. Tap \"View on Map\" or edit a site to add its map pin.";
+    }
+    if (dirBox) {
+      dirBox.innerHTML =
+        `<div class="inline-actions" style="margin-top:0;">` +
+        `<button class="gray small-btn" type="button" onclick="openAllSitesClusteredMap()">🔄 Fit All Sites</button>` +
+        `<button class="gray small-btn" type="button" onclick="toggleSiteMapCluster()">${runtime.siteMapClusterEnabled ? "🧩 Clustering Enabled" : "📍 Clustering Off"}</button>` +
+        `</div>`;
+    }
+  } catch (err: any) {
+    if (statusEl) statusEl.textContent = "Unable to load clustered sites map: " + (err?.message || err);
+  }
+}
+
 export async function initSitesMapOverview(): Promise<void> {
   const container = $("siteGoogleMap");
   if (!container) return;
@@ -2512,8 +3079,11 @@ export async function initSitesMapOverview(): Promise<void> {
   try {
     await ensureSiteMapInstance("siteGoogleMap");
     if (!lastSiteMapArgs) {
+      const res = await renderClusteredSiteMarkers({ excludeSiteId: null, fitAll: true });
       if (statusEl) {
-        statusEl.textContent = "Search an address above or tap \"View on Map\" on any site below.";
+        statusEl.textContent = res.totalPinned
+          ? `🧩 ${res.totalPinned} sites clustered on map. Tap a cluster or tap "View on Map" on any site.`
+          : "Search an address above or tap \"View on Map\" on any site below.";
       }
       if (dirBox && !dirBox.innerHTML.trim()) dirBox.innerHTML = "";
     }
@@ -3401,6 +3971,9 @@ export async function openSiteGoogleMap(
       matchedSite.longitude = resolved.lng;
     }
 
+    // Render nearby sites cleanly via MarkerClusterer (excluding the focused site pin so its active pulse pin + route remain clear)
+    void renderClusteredSiteMarkers({ excludeSiteId: matchedSite ? String(matchedSite.id) : null, fitAll: false });
+
     const destPos = { lat: resolved.lat, lng: resolved.lng };
     siteLastDestPos = destPos;
 
@@ -3647,6 +4220,7 @@ export async function focusSiteMapCoordinates(
   if (!setup || !siteMapInstance) return;
   const { InfoWindow, AdvancedMarkerElement, LatLngBounds, Route, spherical } = setup;
   if (!siteMapInfoWindow) siteMapInfoWindow = new InfoWindow();
+  void renderClusteredSiteMarkers({ excludeSiteId: null, fitAll: false });
 
   siteLastDestPos = destPos;
   try { google.maps.event.trigger(siteMapInstance, "resize"); } catch {}
