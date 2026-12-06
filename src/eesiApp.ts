@@ -84,6 +84,7 @@ import {
   loadLeaveRequests,
   loadLiveMap,
   loadNotes,
+  loadPayrollDeductionPresets,
   loadPayslips,
   loadPending,
   loadPmsRecords,
@@ -199,6 +200,7 @@ import {
   clearScheduleStatement,
   clearSignature,
   clearSignaturePhoto,
+  clearSteadyPayrollDeductions,
   clearTimePicsDate,
   closeAdminMemberOverlay,
   closeAppDrawer,
@@ -249,6 +251,7 @@ import {
   loadSavedSignaturePhoto,
   loadUserLauncherPrefs,
   markAllNoticesRead,
+  onDeductionPresetsLoaded,
   openAddLeaveModal,
   openAddSiteModal,
   openAddUnitForSite,
@@ -770,6 +773,7 @@ function registerHooks(): void {
     renderLiveOnlineMembers: renderLiveOnlineMembersList,
     closeSiteUnitsOverlay,
     renderPayroll,
+    onDeductionPresetsLoaded,
     renderTravel,
     evaluateDailySiteGeofence,
     isUserMentionedInSchedule: isCurrentUserMentionedInSchedule,
@@ -1002,6 +1006,7 @@ function exposeWindowGlobals(): void {
     loadPayslipIntoEditor,
     deletePayslipRecord,
     resetPayrollInputs,
+    clearSteadyPayrollDeductions,
     downloadPayslipJpeg,
     printPayslip,
     downloadPayslipPdf,
@@ -1248,6 +1253,7 @@ async function bootInner(session: any): Promise<void> {
       loadApprovalNotifications(),
       loadThreads(),
       loadPayslips(),
+      loadPayrollDeductionPresets(),
       loadTravelBookings(),
       loadUserLauncherPrefs(),
     ]);
@@ -1293,7 +1299,7 @@ function resetState(): void {
     sites: [], units: [], schedules: [], dtrs: [], dtrTimeLogs: [], notes: [], recs: [], announcements: [], pending: [],
     leaveRequests: [], pmsRecords: [], recentChatNotices: [], threads: [], unread: {}, previews: {},
     chatFilter: "all", activeThread: null, messages: [], setupIssue: "", appNotifications: [],
-    approvalNotifications: [], blockedUsers: [], stories: [], payslips: [], travelBookings: [], booted: false, reportType: "service",
+    approvalNotifications: [], blockedUsers: [], stories: [], payslips: [], deductionPresets: {}, travelBookings: [], booted: false, reportType: "service",
   });
   resetDataLoadFlags();
   runtime.travelBookingsTableMissing = false;

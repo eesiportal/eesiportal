@@ -120,6 +120,7 @@ export interface AppState {
   blockedUsers: string[];
   stories: any[];
   payslips: any[];
+  deductionPresets: Record<string, PayrollDeductionPreset>;
   travelBookings: any[];
 }
 
@@ -158,6 +159,7 @@ export const state: AppState = {
   blockedUsers: [],
   stories: [],
   payslips: [],
+  deductionPresets: {},
   travelBookings: [],
 };
 
@@ -236,6 +238,10 @@ export const runtime = {
   storiesTableMissing: false,
   notificationDismissalsTableMissing: false,
   payslipsTableMissing: false,
+  deductionPresetsTableMissing: false,
+  payrollHydratedEmpId: "" as string,
+  payrollDeductionDirty: false,
+  payrollLoadedFromHistory: false,
   travelBookingsTableMissing: false,
   travelMode: "flight" as "flight" | "ship" | "bookings",
   launcherPrefsTableMissing: false,
@@ -341,6 +347,7 @@ export const hooks: Record<string, (...args: any[]) => any> = {
   renderLiveOnlineMembers: () => {},
   closeSiteUnitsOverlay: () => {},
   renderPayroll: () => {},
+  onDeductionPresetsLoaded: () => {},
   renderTravel: () => {},
   evaluateDailySiteGeofence: () => {},
 };
@@ -1052,9 +1059,26 @@ export function setLive(ok: boolean): void {
   runtime.dbReady = ok;
 }
 
+export function isTransientNetworkError(error: any): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  const parts = [
+    error?.message,
+    error?.details,
+    error?.hint,
+    typeof error === "string" ? error : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return /failed to fetch|networkerror|network request failed|load failed|err_network|aborterror|the operation was aborted/i.test(parts);
+}
+
 export function setupError(message: string, error: any): void {
-  console.error(message, error);
   const msg = error && error.message ? error.message : String(error || "");
+  if (isTransientNetworkError(error)) {
+    console.warn(message + " (transient network):", msg);
+    return;
+  }
+  console.error(message, error);
   if (/does not exist|schema cache|could not find the table|relation/i.test(msg)) {
     state.setupIssue = msg;
     $("setupWarn")?.classList.remove("hidden");
@@ -1708,6 +1732,18 @@ export interface SiteMetaNoticePayload {
 
 export function isSiteMetaNotice(n: any): boolean {
   return String(n?.body || "").includes("[[SITE_META:");
+}
+
+export interface PayrollDeductionPreset {
+  user_id: string;
+  sss: number;
+  philhealth: number;
+  pagibig: number;
+  cash_advance: number;
+  absent: number;
+  abuloy: number;
+  updated_by?: string | null;
+  updated_at?: string;
 }
 
 export interface PayslipRecord {

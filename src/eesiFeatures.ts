@@ -2,6 +2,7 @@ import {
   $,
   BLANK_IMG,
   PMS_ITEMS,
+  PayrollDeductionPreset,
   PayslipRecord,
   REGULAR_WORKING_HOURS_PER_DAY,
   SITE_STATUS_OPTIONS,
@@ -130,9 +131,11 @@ import {
   resolveSiteAutoPhotoUrl,
   resolveSiteCoordinatesByName,
   saveLastView,
+  saveLocalDeductionPreset,
   scheduleSiteMapLazyInit,
   setLiveMapView,
   timelineReports,
+  upsertPayrollDeductionPreset,
 } from "./eesiData";
 import {
   handleChatInfoAction,
@@ -8259,11 +8262,23 @@ export function selectPayrollQuickCycle(cycle: "15th" | "30th"): void {
   const preset = cycle === "15th" ? "1-15" : "16-end";
   setVal("payPeriodPreset", preset);
   applyPayPeriodPreset(preset);
+  if (runtime.payrollLoadedFromHistory) {
+    runtime.payrollLoadedFromHistory = false;
+    runtime.editingPayslipId = null;
+    const btn = $("savePayslipBtn");
+    if (btn) btn.textContent = "💾 Save Payslip";
+    const uid = val("payEmployee") || String(state.userId || "");
+    hydrateSteadyDeductions(uid, true);
+  }
   syncPayrollFromDtr(true);
 }
 
 export function openPayrollPage(): void {
   go("payroll");
+  const uid = val("payEmployee") || String(state.userId || "");
+  if (uid && !runtime.payrollDeductionDirty && !runtime.payrollLoadedFromHistory && runtime.payrollHydratedEmpId !== uid) {
+    hydrateSteadyDeductions(uid, true);
+  }
   syncPayrollFromDtr(false);
 }
 
@@ -8380,10 +8395,188 @@ export function renderPayroll(): void {
     applyPayPeriodPreset(preset);
   }
 
+  const activeUid = empSel?.value || String(state.userId || "");
+  if (activeUid && !runtime.payrollDeductionDirty && !runtime.payrollLoadedFromHistory && runtime.payrollHydratedEmpId !== activeUid) {
+    hydrateSteadyDeductions(activeUid, true);
+  } else if (activeUid) {
+    updateDeductionSteadyBadge(activeUid);
+  }
+
   updatePayQuickCycleButtons(val("payStartDate"), val("payEndDate"), val("payPeriodPreset"));
   renderPayrollCycles();
   updatePayslipPreview();
   renderSavedPayslipsList();
+}
+
+const PAYROLL_DEDUCTION_INPUT_MAP: Array<{ id: string; key: keyof Pick<PayrollDeductionPreset, "sss" | "philhealth" | "pagibig" | "cash_advance" | "absent" | "abuloy"> }> = [
+  { id: "paySss", key: "sss" },
+  { id: "payPhilhealth", key: "philhealth" },
+  { id: "payPagibig", key: "pagibig" },
+  { id: "payCashAdvance", key: "cash_advance" },
+  { id: "payAbsent", key: "absent" },
+  { id: "payAbuloy", key: "abuloy" },
+];
+
+let steadyDeductionSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSteadySaveUid = "";
+
+function readSteadyDeductionsFromDom(uid: string): PayrollDeductionPreset {
+  return {
+    user_id: uid,
+    sss: round2(numVal("paySss")),
+    philhealth: round2(numVal("payPhilhealth")),
+    pagibig: round2(numVal("payPagibig")),
+    cash_advance: round2(numVal("payCashAdvance")),
+    absent: round2(numVal("payAbsent")),
+    abuloy: round2(numVal("payAbuloy")),
+    updated_by: state.userId,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function updateDeductionSteadyBadge(uid: string, mode: "steady" | "saving" | "saved" | "history" = "steady"): void {
+  const el = $("payDeductionSteadyStatus");
+  if (!el) return;
+  const fullName = profileName(uid) || "Employee";
+  const shortName = fullName.split(/\s+/)[0] || fullName;
+  if (mode === "history" || runtime.payrollLoadedFromHistory) {
+    el.textContent = `Opened payslip (${shortName}) · edit any field to update steady`;
+  } else if (mode === "saving") {
+    el.textContent = `Saving steady deductions for ${shortName}…`;
+  } else if (mode === "saved") {
+    el.textContent = `📌 Saved steady for ${shortName} (stays fixed unless edited)`;
+  } else {
+    el.textContent = `📌 Steady for ${shortName} (changes only when edited)`;
+  }
+}
+
+export function resolveSteadyDeductions(uid: string): PayrollDeductionPreset {
+  const target = String(uid || "").trim();
+  const preset = target ? state.deductionPresets?.[target] : undefined;
+  if (preset) {
+    return {
+      user_id: target,
+      sss: round2(preset.sss),
+      philhealth: round2(preset.philhealth),
+      pagibig: round2(preset.pagibig),
+      cash_advance: round2(preset.cash_advance),
+      absent: round2(preset.absent),
+      abuloy: round2(preset.abuloy),
+      updated_by: preset.updated_by || null,
+      updated_at: preset.updated_at,
+    };
+  }
+  const latestSaved = (state.payslips || []).find(p => String(p.user_id) === target);
+  if (latestSaved) {
+    return {
+      user_id: target,
+      sss: round2(latestSaved.sss),
+      philhealth: round2(latestSaved.philhealth),
+      pagibig: round2(latestSaved.pagibig),
+      cash_advance: round2(latestSaved.cash_advance),
+      absent: round2(latestSaved.absent),
+      abuloy: round2(latestSaved.abuloy),
+    };
+  }
+  return {
+    user_id: target,
+    sss: 0,
+    philhealth: 0,
+    pagibig: 0,
+    cash_advance: 0,
+    absent: 0,
+    abuloy: 0,
+  };
+}
+
+function hydrateSteadyDeductions(uid: string, force = false): void {
+  const target = String(uid || "").trim();
+  if (!target) return;
+  if (!force && runtime.payrollHydratedEmpId === target && (runtime.payrollDeductionDirty || runtime.payrollLoadedFromHistory)) {
+    return;
+  }
+  const d = resolveSteadyDeductions(target);
+  PAYROLL_DEDUCTION_INPUT_MAP.forEach(({ id, key }) => {
+    setVal(id, String(d[key] ?? 0));
+  });
+  runtime.payrollHydratedEmpId = target;
+  runtime.payrollDeductionDirty = false;
+  updateDeductionSteadyBadge(target, "steady");
+}
+
+function flushPendingSteadyDeductionSave(): void {
+  if (steadyDeductionSaveTimer) {
+    clearTimeout(steadyDeductionSaveTimer);
+    steadyDeductionSaveTimer = null;
+  }
+  const targetUid = pendingSteadySaveUid || runtime.payrollHydratedEmpId || val("payEmployee") || String(state.userId || "");
+  if (!targetUid || !runtime.payrollDeductionDirty) return;
+  const snap = readSteadyDeductionsFromDom(targetUid);
+  runtime.payrollDeductionDirty = false;
+  pendingSteadySaveUid = "";
+  void upsertPayrollDeductionPreset(snap).then(() => {
+    if ((val("payEmployee") || String(state.userId || "")) === targetUid) {
+      updateDeductionSteadyBadge(targetUid, "saved");
+    }
+  });
+}
+
+function scheduleSaveSteadyDeductions(uid: string): void {
+  const target = String(uid || "").trim();
+  if (!target) return;
+  const snap = readSteadyDeductionsFromDom(target);
+  runtime.payrollHydratedEmpId = target;
+  runtime.payrollDeductionDirty = true;
+  runtime.payrollLoadedFromHistory = false;
+  pendingSteadySaveUid = target;
+  // Save locally & in memory immediately so no DTR sync/cycle switch/reload can lose edits
+  saveLocalDeductionPreset(snap);
+  updateDeductionSteadyBadge(target, "saving");
+
+  if (steadyDeductionSaveTimer) clearTimeout(steadyDeductionSaveTimer);
+  steadyDeductionSaveTimer = setTimeout(() => {
+    steadyDeductionSaveTimer = null;
+    const finalUid = pendingSteadySaveUid || target;
+    pendingSteadySaveUid = "";
+    const latestSnap = (val("payEmployee") || String(state.userId || "")) === finalUid
+      ? readSteadyDeductionsFromDom(finalUid)
+      : (state.deductionPresets?.[finalUid] || snap);
+    runtime.payrollDeductionDirty = false;
+    void upsertPayrollDeductionPreset(latestSnap).then(() => {
+      if ((val("payEmployee") || String(state.userId || "")) === finalUid) {
+        updateDeductionSteadyBadge(finalUid, "saved");
+      }
+    });
+  }, 450);
+}
+
+export function onDeductionPresetsLoaded(): void {
+  const uid = val("payEmployee") || String(state.userId || "");
+  if (!uid) return;
+  if (!runtime.payrollDeductionDirty && !runtime.payrollLoadedFromHistory) {
+    hydrateSteadyDeductions(uid, true);
+    updatePayslipPreview();
+  }
+}
+
+export function clearSteadyPayrollDeductions(): void {
+  const uid = val("payEmployee") || String(state.userId || "");
+  if (steadyDeductionSaveTimer) {
+    clearTimeout(steadyDeductionSaveTimer);
+    steadyDeductionSaveTimer = null;
+  }
+  pendingSteadySaveUid = "";
+  PAYROLL_DEDUCTION_INPUT_MAP.forEach(({ id }) => setVal(id, "0"));
+  runtime.payrollDeductionDirty = false;
+  runtime.payrollLoadedFromHistory = false;
+  if (uid) {
+    runtime.payrollHydratedEmpId = uid;
+    const zeroPreset = readSteadyDeductionsFromDom(uid);
+    void upsertPayrollDeductionPreset(zeroPreset);
+    updateDeductionSteadyBadge(uid, "saved");
+  }
+  updatePayslipPreview();
+  toast("Deductions reset to 0");
 }
 
 export function syncPayrollFromDtr(showToast = true): void {
@@ -8392,6 +8585,9 @@ export function syncPayrollFromDtr(showToast = true): void {
   const end = val("payEndDate");
   const summaryEl = $("payDtrSummary");
   const breakdownEl = $("payDtrDailyBreakdown");
+  if (uid && !runtime.payrollDeductionDirty && !runtime.payrollLoadedFromHistory && runtime.payrollHydratedEmpId !== uid) {
+    hydrateSteadyDeductions(uid, true);
+  }
   if (!uid || !start || !end) {
     if (showToast) toast("Select employee and pay period dates first.");
     return;
@@ -8631,14 +8827,20 @@ function removeLocalPayslipCache(id: string): void {
 
 export function resetPayrollInputs(): void {
   runtime.editingPayslipId = null;
-  ["payBasicPay", "payOtHrs", "payOtAmt", "payNightHrs", "payNightAmt", "payAllow", "paySss", "payPhilhealth", "payPagibig", "payCashAdvance", "payAbsent", "payAbuloy"].forEach(id => {
+  runtime.payrollLoadedFromHistory = false;
+  ["payBasicPay", "payOtHrs", "payOtAmt", "payNightHrs", "payNightAmt", "payAllow"].forEach(id => {
     setVal(id, id === "payBasicPay" ? "" : "0");
   });
+  const uid = val("payEmployee") || String(state.userId || "");
+  if (uid) {
+    if (!runtime.payrollDeductionDirty) hydrateSteadyDeductions(uid, true);
+    else updateDeductionSteadyBadge(uid, "steady");
+  }
   const btn = $("savePayslipBtn");
   if (btn) btn.textContent = "💾 Save Payslip";
   updatePayslipPreview();
   renderPayrollCycles();
-  toast("Cleared payslip values");
+  toast("Cleared earnings (steady deductions kept)");
 }
 
 export async function savePayslipRecord(): Promise<void> {
@@ -8744,6 +8946,19 @@ export async function savePayslipRecord(): Promise<void> {
 
     saveLocalPayslipCache(savedRecord);
     runtime.editingPayslipId = savedRecord.id;
+    runtime.payrollHydratedEmpId = payload.user_id;
+    runtime.payrollDeductionDirty = false;
+    runtime.payrollLoadedFromHistory = false;
+    void upsertPayrollDeductionPreset({
+      user_id: payload.user_id,
+      sss: payload.sss,
+      philhealth: payload.philhealth,
+      pagibig: payload.pagibig,
+      cash_advance: payload.cash_advance,
+      absent: payload.absent,
+      abuloy: payload.abuloy,
+    });
+    updateDeductionSteadyBadge(payload.user_id, "saved");
 
     if (isManager() && String(payload.user_id) !== String(state.userId) && runtime.client && navigator.onLine) {
       try {
@@ -8757,7 +8972,7 @@ export async function savePayslipRecord(): Promise<void> {
 
     suppressNotifications();
     await loadPayslips();
-    if (statusEl) statusEl.textContent = "Payslip saved.";
+    if (statusEl) statusEl.textContent = "Payslip & steady deductions saved.";
     toast("Payslip saved");
   } catch (err: any) {
     const msg = err?.message || "Could not save payslip.";
@@ -8771,8 +8986,12 @@ export async function savePayslipRecord(): Promise<void> {
 export function loadPayslipIntoEditor(id: string): void {
   const rec = (state.payslips || []).find(p => String(p.id) === String(id));
   if (!rec) return;
+  const recUid = String(rec.user_id || state.userId || "");
   runtime.editingPayslipId = String(rec.id);
-  setVal("payEmployee", String(rec.user_id || state.userId || ""));
+  runtime.payrollHydratedEmpId = recUid;
+  runtime.payrollDeductionDirty = false;
+  runtime.payrollLoadedFromHistory = true;
+  setVal("payEmployee", recUid);
   setVal("payPeriodPreset", "custom");
   setVal("payStartDate", String(rec.period_start || ""));
   setVal("payEndDate", String(rec.period_end || ""));
@@ -8793,6 +9012,7 @@ export function loadPayslipIntoEditor(id: string): void {
   setVal("payAbuloy", String(rec.abuloy ?? 0));
   const btn = $("savePayslipBtn");
   if (btn) btn.textContent = "💾 Update Payslip";
+  updateDeductionSteadyBadge(recUid, "history");
   updatePayQuickCycleButtons(String(rec.period_start || ""), String(rec.period_end || ""), "custom");
   updatePayslipPreview();
   $("payslipPreviewCard")?.scrollIntoView({ behavior: "smooth" });
@@ -11268,7 +11488,16 @@ export function initFeatureWiring(): void {
     await updateSiteStatus(siteId, sel.value);
   });
 
-  $("payEmployee")?.addEventListener("change", () => syncPayrollFromDtr(false));
+  $("payEmployee")?.addEventListener("change", () => {
+    flushPendingSteadyDeductionSave();
+    runtime.payrollLoadedFromHistory = false;
+    runtime.editingPayslipId = null;
+    const btn = $("savePayslipBtn");
+    if (btn) btn.textContent = "💾 Save Payslip";
+    const nextUid = val("payEmployee") || String(state.userId || "");
+    hydrateSteadyDeductions(nextUid, true);
+    syncPayrollFromDtr(false);
+  });
   $("payPeriodPreset")?.addEventListener("change", () => {
     const preset = val("payPeriodPreset");
     if (preset !== "custom") applyPayPeriodPreset(preset);
@@ -11281,8 +11510,25 @@ export function initFeatureWiring(): void {
     });
   });
   $("payAutoCalcOt")?.addEventListener("change", () => syncPayrollFromDtr(false));
+  const deductionIds = new Set(["paySss", "payPhilhealth", "payPagibig", "payCashAdvance", "payAbsent", "payAbuloy"]);
   ["payBasicPay", "payOtHrs", "payOtAmt", "payNightHrs", "payNightAmt", "payAllow", "paySss", "payPhilhealth", "payPagibig", "payCashAdvance", "payAbsent", "payAbuloy"].forEach(id => {
-    $(id)?.addEventListener("input", () => {
+    const el = $(id) as HTMLInputElement | null;
+    if (!el) return;
+    el.addEventListener("focus", () => {
+      if (el.value === "0" || el.value === "0.00") {
+        try { el.select(); } catch {}
+      }
+    });
+    if (deductionIds.has(id)) {
+      el.addEventListener("blur", () => {
+        if (el.value.trim() === "") {
+          el.value = "0";
+          updatePayslipPreview();
+        }
+        flushPendingSteadyDeductionSave();
+      });
+    }
+    el.addEventListener("input", () => {
       if (id === "payBasicPay" && ($("payAutoCalcOt") as HTMLInputElement | null)?.checked) {
         const otHrs = numVal("payOtHrs");
         const nightHrs = numVal("payNightHrs");
@@ -11302,6 +11548,10 @@ export function initFeatureWiring(): void {
           setVal("payOtAmt", otHrs > 0 ? String(round2(otHrs * hourly * 1.25)) : "0");
           setVal("payNightAmt", nightHrs > 0 ? String(round2(nightHrs * hourly * 0.1)) : "0");
         }
+      }
+      if (deductionIds.has(id)) {
+        const uid = val("payEmployee") || String(state.userId || "");
+        scheduleSaveSteadyDeductions(uid);
       }
       updatePayslipPreview();
       if (id === "payBasicPay") renderPayrollCycles();

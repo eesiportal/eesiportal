@@ -1912,4 +1912,114 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.record_launcher_tab_use(TEXT) TO authenticated;
 
+/* 20. STEADY PER-EMPLOYEE PAYROLL DEDUCTION PRESETS */
+CREATE TABLE IF NOT EXISTS public.payroll_deduction_presets (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  sss NUMERIC(12,2) NOT NULL DEFAULT 0,
+  philhealth NUMERIC(12,2) NOT NULL DEFAULT 0,
+  pagibig NUMERIC(12,2) NOT NULL DEFAULT 0,
+  cash_advance NUMERIC(12,2) NOT NULL DEFAULT 0,
+  absent NUMERIC(12,2) NOT NULL DEFAULT 0,
+  abuloy NUMERIC(12,2) NOT NULL DEFAULT 0,
+  updated_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_payroll_deduction_presets_updated
+  ON public.payroll_deduction_presets (updated_at DESC);
+
+ALTER TABLE public.payroll_deduction_presets ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS p_payroll_deduction_presets_sel ON public.payroll_deduction_presets;
+CREATE POLICY p_payroll_deduction_presets_sel ON public.payroll_deduction_presets
+  FOR SELECT TO authenticated
+  USING (public.is_approved_user() AND (user_id = auth.uid() OR public.is_manager()));
+
+DROP POLICY IF EXISTS p_payroll_deduction_presets_ins ON public.payroll_deduction_presets;
+CREATE POLICY p_payroll_deduction_presets_ins ON public.payroll_deduction_presets
+  FOR INSERT TO authenticated
+  WITH CHECK (public.is_approved_user() AND (user_id = auth.uid() OR public.is_manager()));
+
+DROP POLICY IF EXISTS p_payroll_deduction_presets_upd ON public.payroll_deduction_presets;
+CREATE POLICY p_payroll_deduction_presets_upd ON public.payroll_deduction_presets
+  FOR UPDATE TO authenticated
+  USING (public.is_approved_user() AND (user_id = auth.uid() OR public.is_manager()))
+  WITH CHECK (public.is_approved_user() AND (user_id = auth.uid() OR public.is_manager()));
+
+DROP POLICY IF EXISTS p_payroll_deduction_presets_del ON public.payroll_deduction_presets;
+CREATE POLICY p_payroll_deduction_presets_del ON public.payroll_deduction_presets
+  FOR DELETE TO authenticated
+  USING (public.is_approved_user() AND (user_id = auth.uid() OR public.is_manager()));
+
+CREATE OR REPLACE FUNCTION public.upsert_payroll_deduction_preset(
+  p_user_id UUID DEFAULT NULL,
+  p_sss NUMERIC DEFAULT 0,
+  p_philhealth NUMERIC DEFAULT 0,
+  p_pagibig NUMERIC DEFAULT 0,
+  p_cash_advance NUMERIC DEFAULT 0,
+  p_absent NUMERIC DEFAULT 0,
+  p_abuloy NUMERIC DEFAULT 0
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_target UUID := COALESCE(p_user_id, auth.uid());
+  v_row public.payroll_deduction_presets%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL OR NOT public.is_approved_user() THEN
+    RAISE EXCEPTION 'Unauthorized';
+  END IF;
+  IF v_target <> v_uid AND NOT public.is_manager() THEN
+    RAISE EXCEPTION 'Forbidden';
+  END IF;
+
+  INSERT INTO public.payroll_deduction_presets (
+    user_id, sss, philhealth, pagibig, cash_advance, absent, abuloy, updated_by, updated_at
+  )
+  VALUES (
+    v_target,
+    GREATEST(0, ROUND(COALESCE(p_sss, 0), 2)),
+    GREATEST(0, ROUND(COALESCE(p_philhealth, 0), 2)),
+    GREATEST(0, ROUND(COALESCE(p_pagibig, 0), 2)),
+    GREATEST(0, ROUND(COALESCE(p_cash_advance, 0), 2)),
+    GREATEST(0, ROUND(COALESCE(p_absent, 0), 2)),
+    GREATEST(0, ROUND(COALESCE(p_abuloy, 0), 2)),
+    v_uid,
+    NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    sss = EXCLUDED.sss,
+    philhealth = EXCLUDED.philhealth,
+    pagibig = EXCLUDED.pagibig,
+    cash_advance = EXCLUDED.cash_advance,
+    absent = EXCLUDED.absent,
+    abuloy = EXCLUDED.abuloy,
+    updated_by = v_uid,
+    updated_at = NOW()
+  RETURNING * INTO v_row;
+
+  RETURN to_jsonb(v_row);
+END;
+$$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'payroll_deduction_presets'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.payroll_deduction_presets;
+  END IF;
+EXCEPTION WHEN undefined_object OR duplicate_object THEN
+  NULL;
+END $$;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.payroll_deduction_presets TO authenticated;
+GRANT EXECUTE ON FUNCTION public.upsert_payroll_deduction_preset(UUID, NUMERIC, NUMERIC, NUMERIC, NUMERIC, NUMERIC, NUMERIC) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';
+

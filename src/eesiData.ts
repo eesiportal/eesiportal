@@ -14,6 +14,7 @@ import {
   isMissingTableError,
   isSiteMetaNotice,
   isTimePicAccessNotice,
+  isTransientNetworkError,
   isWithinSelfActionWindow,
   localDateKey,
   parsePayslipFromAppNotice,
@@ -342,6 +343,10 @@ export function resetDataLoadFlags(): void {
   runtime.empLocAccColMissing = false;
   runtime.storiesTableMissing = false;
   runtime.payslipsTableMissing = false;
+  runtime.deductionPresetsTableMissing = false;
+  runtime.payrollHydratedEmpId = "";
+  runtime.payrollDeductionDirty = false;
+  runtime.payrollLoadedFromHistory = false;
   runtime.travelBookingsTableMissing = false;
   runtime.sitesExtraColsMissing = false;
   runtime.siteDistances = {};
@@ -411,7 +416,7 @@ export async function loadLeaveRequests(): Promise<void> {
     .from("leave_requests")
     .select("id,user_id,leave_type,start_date,end_date,calendar_days,workdays,reason,status,reviewed_by,reviewed_at,review_note,created_at")
     .order("created_at", { ascending: false });
-  if (error) { console.error("Could not load leave requests:", error); hooks.renderLeaveBalances(); return; }
+  if (error) { setupError("Could not load leave requests", error); hooks.renderLeaveBalances(); return; }
   const prevMap = new Map(state.leaveRequests.map(r => [String(r.id), r]));
   const rows = data || [];
   if (leaveLoaded && !isWithinSelfActionWindow()) {
@@ -1128,6 +1133,142 @@ export async function loadPayslips(): Promise<void> {
   }
 }
 
+export function getLocalDeductionPresetsKey(): string {
+  return "eesi-deduction-presets:" + (state.userId || "anon");
+}
+
+function readLocalDeductionPresets(): Record<string, any> {
+  try {
+    const raw = localStorage.getItem(getLocalDeductionPresetsKey());
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalDeductionPresets(map: Record<string, any>): void {
+  try {
+    localStorage.setItem(getLocalDeductionPresetsKey(), JSON.stringify(map || {}));
+  } catch {}
+}
+
+function normalizePresetRecord(raw: any, fallbackUid = ""): any {
+  const uid = String(raw?.user_id || fallbackUid || "").trim();
+  const cleanNum = (v: any) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.round((n + Number.EPSILON) * 100) / 100 : 0;
+  };
+  return {
+    user_id: uid,
+    sss: cleanNum(raw?.sss),
+    philhealth: cleanNum(raw?.philhealth),
+    pagibig: cleanNum(raw?.pagibig),
+    cash_advance: cleanNum(raw?.cash_advance),
+    absent: cleanNum(raw?.absent),
+    abuloy: cleanNum(raw?.abuloy),
+    updated_by: raw?.updated_by || null,
+    updated_at: raw?.updated_at || new Date().toISOString(),
+  };
+}
+
+export function saveLocalDeductionPreset(preset: any): void {
+  const uid = String(preset?.user_id || "").trim();
+  if (!uid) return;
+  const clean = normalizePresetRecord(preset, uid);
+  state.deductionPresets = { ...(state.deductionPresets || {}), [uid]: clean };
+  const localMap = readLocalDeductionPresets();
+  localMap[uid] = clean;
+  writeLocalDeductionPresets(localMap);
+}
+
+export async function loadPayrollDeductionPresets(): Promise<void> {
+  if (!state.userId) return;
+  const localMap = readLocalDeductionPresets();
+  const merged: Record<string, any> = {};
+  Object.keys(localMap).forEach(k => {
+    if (localMap[k]) merged[k] = normalizePresetRecord(localMap[k], k);
+  });
+
+  if (!runtime.deductionPresetsTableMissing && runtime.client && navigator.onLine) {
+    try {
+      let q = runtime.client
+        .from("payroll_deduction_presets")
+        .select("user_id,sss,philhealth,pagibig,cash_advance,absent,abuloy,updated_by,updated_at")
+        .limit(500);
+      if (!isManager()) q = q.eq("user_id", state.userId);
+      const { data, error } = await q;
+      if (!error && Array.isArray(data)) {
+        runtime.deductionPresetsTableMissing = false;
+        data.forEach((row: any) => {
+          const uid = String(row?.user_id || "").trim();
+          if (!uid) return;
+          const remoteClean = normalizePresetRecord(row, uid);
+          const localClean = merged[uid];
+          const remoteTs = remoteClean.updated_at ? new Date(remoteClean.updated_at).getTime() : 0;
+          const localTs = localClean?.updated_at ? new Date(localClean.updated_at).getTime() : 0;
+          if (!localClean || remoteTs >= localTs) {
+            merged[uid] = remoteClean;
+          }
+        });
+      } else if (error && isMissingTableError(error)) {
+        runtime.deductionPresetsTableMissing = true;
+      } else if (error && !isTransientNetworkError(error)) {
+        console.warn("Could not load payroll_deduction_presets:", error?.message || error);
+      }
+    } catch (err: any) {
+      if (!isTransientNetworkError(err)) {
+        console.warn("Could not load payroll_deduction_presets:", err?.message || err);
+      }
+    }
+  }
+
+  state.deductionPresets = merged;
+  writeLocalDeductionPresets(merged);
+  if (!runtime.batchLoading) hooks.onDeductionPresetsLoaded?.();
+}
+
+export async function upsertPayrollDeductionPreset(preset: any): Promise<void> {
+  const uid = String(preset?.user_id || "").trim();
+  if (!uid) return;
+  const clean = normalizePresetRecord({ ...preset, updated_by: state.userId, updated_at: new Date().toISOString() }, uid);
+  saveLocalDeductionPreset(clean);
+
+  if (!state.userId || runtime.deductionPresetsTableMissing || !runtime.client || !navigator.onLine) return;
+  try {
+    const { data, error } = await runtime.client.rpc("upsert_payroll_deduction_preset", {
+      p_user_id: uid,
+      p_sss: clean.sss,
+      p_philhealth: clean.philhealth,
+      p_pagibig: clean.pagibig,
+      p_cash_advance: clean.cash_advance,
+      p_absent: clean.absent,
+      p_abuloy: clean.abuloy,
+    });
+    if (!error && data) {
+      saveLocalDeductionPreset(data);
+      return;
+    }
+    if (error && isMissingTableError(error)) {
+      // Fallback to direct table upsert in case RPC isn't created yet
+      const up = await runtime.client
+        .from("payroll_deduction_presets")
+        .upsert(clean, { onConflict: "user_id" })
+        .select("user_id,sss,philhealth,pagibig,cash_advance,absent,abuloy,updated_by,updated_at")
+        .maybeSingle();
+      if (up.error && isMissingTableError(up.error)) {
+        runtime.deductionPresetsTableMissing = true;
+      } else if (!up.error && up.data) {
+        saveLocalDeductionPreset(up.data);
+      }
+    }
+  } catch (err: any) {
+    if (!isTransientNetworkError(err)) {
+      console.warn("Could not save payroll_deduction_presets:", err?.message || err);
+    }
+  }
+}
+
 export function getLocalTravelBookingsKey(): string {
   return "eesi-travel-bookings:" + (state.userId || "anon");
 }
@@ -1337,44 +1478,92 @@ export async function loadThreads(): Promise<void> {
   if (!runtime.batchLoading) hooks.renderChatList();
 }
 
-export async function loadUnread(): Promise<void> {
-  if (!state.userId) return;
-  const ids = state.threads.map(t => t.id);
-  if (!ids.length) {
-    state.unread = {};
-    if (!runtime.batchLoading) { hooks.renderHome(); hooks.renderNotices(); }
-    return;
-  }
-  const lastRead: Record<string, string> = {};
-  let min: string | null = null;
-  state.threads.forEach(t => {
-    const me = (t.thread_members || []).find((m: any) => String(m.user_id) === String(state.userId));
-    const at = me?.last_read_at || "1970-01-01T00:00:00Z";
-    lastRead[String(t.id)] = at;
-    if (!min || at < min) min = at;
-  });
-  const { data, error } = await runtime.client
-    .from("messages")
-    .select("id,thread_id,user_id,created_at")
-    .in("thread_id", ids)
-    .is("deleted_at", null)
-    .gt("created_at", min)
-    .limit(1000);
-  if (error) { setupError("Could not load unread counts", error); return; }
-  const counts: Record<string, number> = {};
-  (data || []).forEach((m: any) => {
-    if (String(m.user_id) === String(state.userId)) return;
-    const tid = String(m.thread_id);
-    if (new Date(m.created_at) > new Date(lastRead[tid] || 0)) {
-      counts[tid] = (counts[tid] || 0) + 1;
+let unreadInFlightPromise: Promise<void> | null = null;
+
+async function fetchUnreadBatchWithRetry(batchIds: any[], minIso: string): Promise<{ data: any[] | null; error: any }> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await runtime.client
+        .from("messages")
+        .select("id,thread_id,user_id,created_at")
+        .in("thread_id", batchIds)
+        .is("deleted_at", null)
+        .gt("created_at", minIso)
+        .limit(1000);
+      if (!res?.error || !isTransientNetworkError(res.error) || attempt === 1) {
+        return { data: res?.data || null, error: res?.error || null };
+      }
+    } catch (err: any) {
+      if (!isTransientNetworkError(err) || attempt === 1) {
+        return { data: null, error: err };
+      }
     }
-  });
-  state.unread = counts;
-  if (!runtime.batchLoading) {
-    hooks.renderHome();
-    hooks.renderNotices();
-    hooks.renderChatList();
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return { data: null, error: { message: "Offline" } };
+    }
+    await new Promise(resolve => setTimeout(resolve, 350));
   }
+  return { data: null, error: null };
+}
+
+export async function loadUnread(): Promise<void> {
+  if (!state.userId || !runtime.client) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  if (unreadInFlightPromise) return unreadInFlightPromise;
+
+  unreadInFlightPromise = (async () => {
+    const ids = Array.from(new Set((state.threads || []).map(t => t?.id).filter(Boolean)));
+    if (!ids.length) {
+      state.unread = {};
+      if (!runtime.batchLoading) { hooks.renderHome(); hooks.renderNotices(); }
+      return;
+    }
+
+    const lastRead: Record<string, string> = {};
+    let minIso = "1970-01-01T00:00:00Z";
+    let minMs = Infinity;
+    state.threads.forEach(t => {
+      if (!t?.id) return;
+      const me = (t.thread_members || []).find((m: any) => String(m.user_id) === String(state.userId));
+      const at = me?.last_read_at || "1970-01-01T00:00:00Z";
+      lastRead[String(t.id)] = at;
+      const parsed = Date.parse(at);
+      if (Number.isFinite(parsed) && parsed < minMs) {
+        minMs = parsed;
+        minIso = at;
+      }
+    });
+
+    const rows: any[] = [];
+    for (let i = 0; i < ids.length; i += 40) {
+      const batch = ids.slice(i, i + 40);
+      const { data, error } = await fetchUnreadBatchWithRetry(batch, minIso);
+      if (error) {
+        setupError("Could not load unread counts", error);
+        return;
+      }
+      if (data?.length) rows.push(...data);
+    }
+
+    const counts: Record<string, number> = {};
+    rows.forEach((m: any) => {
+      if (String(m.user_id) === String(state.userId)) return;
+      const tid = String(m.thread_id);
+      if (new Date(m.created_at) > new Date(lastRead[tid] || 0)) {
+        counts[tid] = (counts[tid] || 0) + 1;
+      }
+    });
+    state.unread = counts;
+    if (!runtime.batchLoading) {
+      hooks.renderHome();
+      hooks.renderNotices();
+      hooks.renderChatList();
+    }
+  })().finally(() => {
+    unreadInFlightPromise = null;
+  });
+
+  return unreadInFlightPromise;
 }
 
 export async function loadMessages(threadId: string): Promise<void> {
@@ -1511,6 +1700,7 @@ const RELOADERS: Record<string, () => Promise<any> | any> = {
   user_blocks: () => loadBlockedUsers(),
   stories: () => loadStories(),
   payslips: () => loadPayslips(),
+  payroll_deduction_presets: () => loadPayrollDeductionPresets(),
   travel_bookings: () => loadTravelBookings(),
   app_settings: () => loadTimePhotoAccessSetting(),
   employee_locations: () => { if (isManager()) return loadLiveMap(); },
@@ -1642,6 +1832,7 @@ export async function reloadEverything(): Promise<void> {
       loadPmsRecords(),
       loadStories(),
       loadPayslips(),
+      loadPayrollDeductionPresets(),
       loadTravelBookings(),
     ]);
     await Promise.all([
@@ -5285,12 +5476,18 @@ export function initDataListeners(): void {
   }, { passive: true });
   window.addEventListener("pagehide", () => saveLastView());
 
+  let visibilityRefreshTimer: any = null;
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible" || !state.userId) return;
     if (!runtime.dbReady) startLive();
     hooks.checkShiftReminders?.();
-    void loadUnread();
-    if (runtime.currentPage === "live-map" && isManager()) void loadLiveMap();
+    clearTimeout(visibilityRefreshTimer);
+    visibilityRefreshTimer = setTimeout(() => {
+      if (document.hidden || !state.userId) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      void loadUnread();
+      if (runtime.currentPage === "live-map" && isManager()) void loadLiveMap();
+    }, 300);
   });
 
   setInterval(() => {
