@@ -6,7 +6,6 @@ import {
   calculateDtrMinutes,
   calculateOtMinutes,
   calculateShiftBreakdown,
-  capDtrTimeOut,
   esc,
   filterDtrRowsByCutoff,
   fmtDate,
@@ -496,13 +495,13 @@ export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): 
       empRows.forEach(d => {
         const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
         const dayKey = `${String(d.work_date || "")}::${String(d.user_id || "")}`;
-        const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair };
+        const ruleOpts = { workDate: d.work_date, nightshiftRepair: true };
         const mins = calculateDtrMinutes(d.time_in, d.time_out, null, ruleOpts);
-        const capped = capDtrTimeOut(d.time_in, d.time_out, ruleOpts);
+        const outTime = String(d.time_out || "").trim();
         const rowOtReq = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
         const cur = dayMetaMap.get(dayKey) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false, otRequested: false };
         if (!cur.firstIn && d.time_in) cur.firstIn = d.time_in;
-        if (capped && capped !== d.time_in) cur.lastOut = capped;
+        if (outTime && outTime !== d.time_in) cur.lastOut = outTime;
         cur.mins += mins;
         if (meta.nightshiftRepair) cur.nsRepair = true;
         if (rowOtReq) cur.otRequested = true;
@@ -513,20 +512,20 @@ export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): 
         const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
         const isSunday = isSundayDate(d.work_date);
         const rowOtReq = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
-        const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair, otRequested: rowOtReq };
+        const ruleOpts = { workDate: d.work_date, nightshiftRepair: true, otRequested: rowOtReq };
         const dayKey = `${String(d.work_date || "")}::${String(d.user_id || "")}`;
         const dayInfo = dayMetaMap.get(dayKey);
         const dayBd = dayInfo
           ? calculateShiftBreakdown(dayInfo.firstIn, dayInfo.lastOut, dayInfo.mins, {
               workDate: d.work_date,
-              nightshiftRepair: dayInfo.nsRepair,
+              nightshiftRepair: true,
               otRequested: dayInfo.otRequested,
             })
           : null;
         const hasDailyOt = Boolean(dayBd && dayBd.finalOtMins > 0);
 
         const tIn = formatPdfTime12h(d.time_in);
-        const tOut = formatPdfTime12h(capDtrTimeOut(d.time_in, d.time_out, ruleOpts));
+        const tOut = formatPdfTime12h(d.time_out);
         const timeRange = (tIn && tOut) ? `${tIn} - ${tOut}` : (tIn || tOut || "—");
         const desc = [meta.cleanJob, meta.unitName ? `(${meta.unitName})` : ""].filter(Boolean).join(" ") || meta.unitName || "";
         const approvedTxt = meta.approvedBy ||

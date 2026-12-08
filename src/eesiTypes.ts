@@ -424,9 +424,8 @@ export function toast(t: string): void {
 
 export function checkNetwork(): boolean {
   if (!navigator.onLine) {
-    $("offlineOverlay")?.classList.remove("hidden");
     $("offlineBanner")?.classList.remove("hidden");
-    toast("No internet connection. Can't continue offline.");
+    toast("Offline Mode — Reconnect to save or sync changes.");
     return false;
   }
   return true;

@@ -42,9 +42,23 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
     code === 502 ||
     code === 503 ||
     code === 504 ||
-    /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|timed out|ECONNRESET/i.test(raw);
+    /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|timed out|ECONNRESET|fetch failed|network/i.test(raw);
 
-  if (code === 503 || /UNAVAILABLE|high demand/i.test(cleanMsg)) {
+  if (code === 400 && /API_KEY_INVALID|API key not valid/i.test(cleanMsg)) {
+    return {
+      httpStatus: 400,
+      message: "Gemini API key is invalid. Please update GEMINI_API_KEY in Site Environment Variables.",
+      transient: false,
+    };
+  }
+  if (code === 403 || /PERMISSION_DENIED/i.test(cleanMsg)) {
+    return {
+      httpStatus: 403,
+      message: "Gemini API permission denied. Please verify GEMINI_API_KEY.",
+      transient: false,
+    };
+  }
+  if (code === 503 || /UNAVAILABLE|high demand|overloaded/i.test(cleanMsg)) {
     return {
       httpStatus: 503,
       message: "AI vision service is temporarily busy. Please wait a few seconds and try uploading again.",
@@ -85,30 +99,12 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
-function extractInteractionText(interaction: any): string {
-  if (typeof interaction?.output_text === "string" && interaction.output_text.trim()) {
-    return interaction.output_text.trim();
-  }
-  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
-  let combined = "";
-  for (const step of steps) {
-    if (step?.type === "model_output" && Array.isArray(step?.content)) {
-      for (const part of step.content) {
-        if (part?.type === "text" && typeof part.text === "string") {
-          combined += part.text;
-        }
-      }
-    }
-  }
-  return combined.trim();
-}
-
 export default async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204 });
   }
   if (req.method !== "POST") {
-    return jsonResponse(405, { error: "Method not allowed" });
+    return jsonResponse(405, { error: "Method not allowed", retryable: false });
   }
 
   const apiKey =
@@ -116,6 +112,7 @@ export default async function handler(req: Request): Promise<Response> {
   if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
     return jsonResponse(500, {
       error: "Gemini API key is not configured on Netlify. Set GEMINI_API_KEY in Site Environment Variables.",
+      retryable: false,
     });
   }
 
@@ -123,22 +120,22 @@ export default async function handler(req: Request): Promise<Response> {
   try {
     body = (await req.json()) as Record<string, unknown>;
   } catch {
-    return jsonResponse(400, { error: "Invalid JSON request body." });
+    return jsonResponse(400, { error: "Invalid JSON request body.", retryable: false });
   }
 
   const rawImage =
-    (typeof body.imageBase64 === "string" && body.imageBase64) ||
     (typeof body.imageDataUrl === "string" && body.imageDataUrl) ||
+    (typeof body.imageBase64 === "string" && body.imageBase64) ||
     (typeof body.image === "string" && body.image) ||
     "";
 
   if (!rawImage) {
-    return jsonResponse(400, { error: "No image data was provided for analysis." });
+    return jsonResponse(400, { error: "No image data was provided for analysis.", retryable: false });
   }
 
   const cleanBase64 = rawImage.replace(/^data:[^;]+;base64,/, "").trim();
   if (!cleanBase64) {
-    return jsonResponse(400, { error: "No image data was provided for analysis." });
+    return jsonResponse(400, { error: "No image data was provided for analysis.", retryable: false });
   }
 
   const dataUrlMimeMatch = rawImage.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
@@ -157,15 +154,6 @@ export default async function handler(req: Request): Promise<Response> {
 
   const ai = new GoogleGenAI({
     apiKey,
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
-      },
-    },
-  });
-  const aiBeta = new GoogleGenAI({
-    apiKey,
-    apiVersion: "v1beta",
     httpOptions: {
       headers: {
         "User-Agent": "aistudio-build",
@@ -219,77 +207,48 @@ export default async function handler(req: Request): Promise<Response> {
     required: ["hasVisibleTime", "time24", "time12", "dateIso", "locationText", "confidence", "summary"],
   };
 
-  const attempts: Array<{ kind: "interactions" | "generateContent"; model: string; timeoutMs: number }> = [
-    { kind: "interactions", model: "gemini-4-hydrogen", timeoutMs: 6000 },
-    { kind: "interactions", model: "gemini-3.1-flash-lite", timeoutMs: 7000 },
-    { kind: "generateContent", model: "gemini-3.1-flash-lite", timeoutMs: 9000 },
-    { kind: "generateContent", model: "gemini-4-hydrogen", timeoutMs: 10000 },
+  const attempts: Array<{ model: string; thinkingLevel?: ThinkingLevel; timeoutMs: number }> = [
+    { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 12000 },
+    { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 12000 },
+    { model: "gemini-4-hydrogen", timeoutMs: 14000 },
+    { model: "gemini-3.1-flash-lite", timeoutMs: 15000 },
   ];
   let lastErr: unknown = null;
 
   for (let idx = 0; idx < attempts.length; idx++) {
     const attempt = attempts[idx];
     try {
-      let rawText = "{}";
-      if (attempt.kind === "interactions") {
-        const interaction = await withTimeout(
-          aiBeta.interactions.create({
-            model: attempt.model,
-            store: false,
-            system_instruction:
-              "Extract exact visible timestamps and location overlays from employee DTR verification photos. Never fabricate unprinted times.",
-            input: [
+      const config: Record<string, any> = {
+        systemInstruction:
+          "Extract exact visible timestamps and location overlays from employee DTR verification photos. Never fabricate unprinted times.",
+        responseMimeType: "application/json",
+        responseSchema,
+      };
+      if (attempt.thinkingLevel) {
+        config.thinkingConfig = { thinkingLevel: attempt.thinkingLevel };
+      }
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model: attempt.model,
+          contents: {
+            parts: [
               {
-                type: "image",
-                data: cleanBase64,
-                mime_type: mimeType,
+                inlineData: {
+                  mimeType,
+                  data: cleanBase64,
+                },
               },
               {
-                type: "text",
                 text: promptText,
               },
             ],
-            generation_config: {
-              thinking_level: attempt.model === "gemini-3.1-flash-lite" ? "minimal" : "low",
-            },
-            response_format: responseSchema as any,
-          }),
-          attempt.timeoutMs,
-          `Gemini Interactions ${attempt.model}`
-        );
-        rawText = extractInteractionText(interaction) || "{}";
-      } else {
-        const thinkingLevel = attempt.model === "gemini-3.1-flash-lite" ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW;
-        const response = await withTimeout(
-          ai.models.generateContent({
-            model: attempt.model,
-            contents: {
-              parts: [
-                {
-                  inlineData: {
-                    mimeType,
-                    data: cleanBase64,
-                  },
-                },
-                {
-                  text: promptText,
-                },
-              ],
-            },
-            config: {
-              thinkingConfig: { thinkingLevel },
-              systemInstruction:
-                "Extract exact visible timestamps and location overlays from employee DTR verification photos. Never fabricate unprinted times.",
-              responseMimeType: "application/json",
-              responseSchema,
-            },
-          }),
-          attempt.timeoutMs,
-          `Gemini ${attempt.model}`
-        );
-        rawText = (response.text || "{}").trim();
-      }
-
+          },
+          config,
+        }),
+        attempt.timeoutMs,
+        `Gemini ${attempt.model}`
+      );
+      const rawText = (response.text || "{}").trim();
       const jsonMatch = rawText.match(/```json\s*([\s\S]*?)\s*```/) || rawText.match(/(\{[\s\S]*\})/);
       const parsed = JSON.parse(jsonMatch ? jsonMatch[1] : rawText);
       const rawTime = typeof parsed.time24 === "string" ? parsed.time24.trim() : "";
@@ -312,24 +271,33 @@ export default async function handler(req: Request): Promise<Response> {
         locationText: typeof parsed.locationText === "string" ? parsed.locationText.trim() : "",
         confidence: typeof parsed.confidence === "string" ? parsed.confidence.trim() : "low",
         summary: typeof parsed.summary === "string" ? parsed.summary.trim() : "",
+        model: attempt.model,
       });
     } catch (err: unknown) {
       lastErr = err;
       const info = parseGeminiError(err);
       const canFallback =
         info.transient ||
-        attempt.kind === "interactions" ||
         info.httpStatus === 404 ||
         /no longer available|not found|unsupported/i.test(info.message);
       if (canFallback && idx < attempts.length - 1) {
-        await sleep(150);
+        const backoffMs = Math.round((700 * Math.pow(1.75, idx)) + Math.random() * 250);
+        await sleep(backoffMs);
         continue;
       }
       console.error("Netlify time photo analysis error:", err);
-      return jsonResponse(info.httpStatus, { error: info.message });
+      return jsonResponse(info.httpStatus, {
+        error: info.message,
+        upstreamStatus: info.httpStatus,
+        retryable: info.transient,
+      });
     }
   }
 
   const finalInfo = parseGeminiError(lastErr);
-  return jsonResponse(finalInfo.httpStatus, { error: finalInfo.message });
+  return jsonResponse(finalInfo.httpStatus, {
+    error: finalInfo.message,
+    upstreamStatus: finalInfo.httpStatus,
+    retryable: finalInfo.transient,
+  });
 }

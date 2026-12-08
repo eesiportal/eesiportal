@@ -15,12 +15,14 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:ital,wght@0,400;0,600;0,700;1,400&family=Dancing+Script:wght@500;700&family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,300;1,400;1,500;1,600;1,700;1,800&family=Montserrat:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&family=Orbitron:wght@400;500;700;900&family=Pacifico&family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&family=Poppins:ital,wght@0,300;0,400;0,600;0,700;1,400;1,600&family=Rajdhani:wght@400;500;600;700&family=Roboto+Mono:ital,wght@0,400;0,600;0,700;1,400;1,700&display=swap" rel="stylesheet">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="EESI Ops">
+<meta name="format-detection" content="telephone=no">
 <style>
 :root{
   --cyan:#2f8cff;
@@ -404,6 +406,28 @@ label{display:block;margin-bottom:6px;color:#8ea6cc;text-transform:uppercase;fon
 input,select,textarea{width:100%;padding:11px 12px;font-size:16px!important;font-weight:500;touch-action:manipulation;transition:border-color .2s,box-shadow .22s;background:rgba(6,14,31,.8);color:#e8f0ff;border:1px solid rgba(47,140,255,.25);border-radius:10px}
 input:focus,select:focus,textarea:focus{outline:none;border-color:#2f8cff;box-shadow:0 0 0 3px rgba(47,140,255,.18)}
 textarea{resize:vertical;min-height:80px}
+.dtr-unit-picker{position:relative}
+.dtr-unit-trigger{width:100%;min-height:46px;padding:7px 34px 7px 10px!important;display:flex;flex-wrap:wrap;align-items:center;gap:6px;text-align:left;background:rgba(6,14,31,.8);color:#e8f0ff;border:1px solid rgba(47,140,255,.25);border-radius:10px;box-shadow:none;font-size:14px;font-weight:500;cursor:pointer}
+.dtr-unit-trigger:hover:not(:disabled){background:rgba(12,27,56,.92);border-color:rgba(47,140,255,.5);box-shadow:none;transform:none}
+.dtr-unit-trigger.open{border-color:#2f8cff;box-shadow:0 0 0 3px rgba(47,140,255,.18)}
+.dtr-unit-placeholder{color:#8ea6cc;font-size:15px}
+.dtr-unit-caret{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:12px;color:#8ea6cc;pointer-events:none}
+.dtr-unit-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:8px;background:rgba(30,108,242,.24);border:1px solid rgba(47,140,255,.55);color:#e8f0ff;font-size:12.5px;font-weight:700;line-height:1.25}
+.dtr-unit-chip-x{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:11px;font-weight:800;cursor:pointer;line-height:1}
+.dtr-unit-chip-x:hover{background:rgba(239,68,68,.8)}
+.dtr-unit-count{margin-left:auto;padding:2px 7px;border-radius:999px;background:rgba(34,197,94,.18);border:1px solid rgba(34,197,94,.45);color:#86efac;font-size:11px;font-weight:800}
+.dtr-unit-panel{position:absolute;left:0;right:0;top:calc(100% + 5px);z-index:50;border-radius:12px;border:1px solid rgba(47,140,255,.42);background:#0b1b38;box-shadow:0 14px 32px rgba(0,0,0,.62);padding:8px;display:flex;flex-direction:column;gap:6px}
+.dtr-unit-panel-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid rgba(47,140,255,.18)}
+.dtr-unit-search{padding:7px 10px!important;font-size:13.5px!important;min-height:36px}
+.dtr-unit-list{max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.dtr-unit-option{display:flex;align-items:center;gap:9px;padding:8px 10px;margin:0;border-radius:9px;border:1px solid transparent;cursor:pointer;text-transform:none;font-size:13.5px;font-weight:600;color:#e8f0ff;min-height:38px;user-select:none}
+.dtr-unit-option:hover{background:rgba(47,140,255,.14)}
+.dtr-unit-option.is-checked{background:rgba(30,108,242,.22);border-color:rgba(47,140,255,.45)}
+.dtr-unit-option input[type="checkbox"]{width:17px;height:17px;margin:0;flex:none;accent-color:#2f8cff}
+.dtr-unit-option small{color:var(--muted);font-weight:500;font-size:11.5px}
+.dtr-edit-unit-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.dtr-edit-unit-chips .chip{padding:4px 10px;min-height:28px;font-size:11.5px}
+body:not(.no-decor) .dtr-unit-trigger::after{content:none!important}
 .check-row{display:flex;gap:8px;align-items:center;padding:8px 0}
 .check-row input{width:auto}
 .tabs,.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
@@ -439,6 +463,8 @@ td{color:#e8f0ff}
 .dp-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;font-weight:700;background:#fff!important;border-radius:0!important;box-shadow:none!important;border:1.5px solid #000!important}
 .dp-table th,.dp-table td{border:1.25px solid #000!important;padding:4px 6px;text-align:center;vertical-align:middle;overflow-wrap:anywhere;line-height:1.25;color:#000!important;background:#fff!important}
 .dp-table tr.clickable:hover td{background:#f0f6ff!important}
+.dp-table tr.dp-draft-row td{background:#eef6ff!important;color:#0b3b78!important}
+@media print{#dtrDraftSyncBar,.dp-draft-row{display:none!important}}
 .dp-table .dp-sheet-title{font-size:21px!important;line-height:1.18;font-style:normal!important;font-weight:700!important;padding:6px 8px!important;letter-spacing:.01em!important}
 .dp-col-head th{font-style:italic!important;font-weight:700!important;font-size:12px!important;padding:5px 6px!important}
 .dp-time-cell{white-space:nowrap!important}
@@ -630,12 +656,12 @@ nav.bottom{z-index:30}
 .online-dot{width:9px;height:9px;border-radius:50%;background:#5a6480;display:inline-block;margin-right:4px}
 .online-dot.on{background:var(--green)}
 .warn{background:rgba(245,166,35,.1);color:#fcd34d;border-color:rgba(245,166,35,.4)}
-#offlineBanner{position:fixed;top:0;left:0;right:0;background:linear-gradient(120deg,#ef4444,#991b1b);color:white;text-align:center;padding:12px;font-weight:800;font-size:14px;z-index:9997}
+#offlineBanner{position:fixed;top:0;left:0;right:0;background:linear-gradient(120deg,#b45309,#991b1b);color:#fff;text-align:center;padding:8px 12px;font-weight:700;font-size:13px;z-index:9997;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 4px 16px rgba(0,0,0,.45)}
 #offlineOverlay{position:fixed;inset:0;z-index:9998;display:grid;place-items:center;padding:20px;background:rgba(4,9,22,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 #offlineOverlay .card{width:min(420px,100%);text-align:center;border:1px solid rgba(239,68,68,.55);box-shadow:0 16px 48px rgba(0,0,0,.65)}
 ::-webkit-scrollbar{width:0;height:0;background:transparent}
 *{scrollbar-width:none}
-header,nav,.msgr-head,.chat-head,.page>h1.title,.tile,.stat,.chip,.tab,.filter{user-select:none;-webkit-user-select:none}
+header,nav,.msgr-head,.chat-head,.page>h1.title,.tile,.stat,.chip,.tab,.filter,button,.app-icon-tile{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .msgr-bub,.item,.card p,textarea,input{user-select:text;-webkit-user-select:text}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .inline-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
@@ -919,7 +945,16 @@ body.light .tab,body.light .filter,body.light .chip{background:#ffffff;color:#4d
 body.light .tab.active,body.light .filter.active,body.light .chip.active,body.light .seg button.active{background:#1e6cf2;color:#fff;border-color:#1e6cf2;box-shadow:0 4px 12px rgba(30,108,242,.35)}
 body.light .text-button,body.light .composer-btn,body.light .composer-emoji,body.light .story,body.light .info-row,body.light .thread-row,body.light .msg-context-btn{box-shadow:none;background:transparent;border-color:transparent}
 body.light .msgr-icon{background:rgba(30,108,242,.08);color:#1d5fc4;border:1px solid rgba(30,108,242,.3);box-shadow:0 3px 10px rgba(19,35,63,.14)}
-body.light input,body.light select,body.light textarea,body.light .msgr-search,body.light .composer-input,body.light .person-picker{background:#ffffff;color:#0f1f3d;border:1px solid rgba(30,108,242,.22);box-shadow:none}
+body.light input,body.light select,body.light textarea,body.light .msgr-search,body.light .composer-input,body.light .person-picker,body.light .dtr-unit-trigger{background:#ffffff;color:#0f1f3d;border:1px solid rgba(30,108,242,.22);box-shadow:none}
+body.light .dtr-unit-trigger:hover:not(:disabled){background:#f8fafc;border-color:rgba(30,108,242,.45)}
+body.light .dtr-unit-placeholder,body.light .dtr-unit-caret{color:#4a5a78}
+body.light .dtr-unit-chip{background:rgba(30,108,242,.12);border-color:rgba(30,108,242,.38);color:#0f1f3d}
+body.light .dtr-unit-chip-x{background:rgba(15,31,61,.16);color:#0f1f3d}
+body.light .dtr-unit-count{background:rgba(22,163,74,.14);border-color:rgba(22,163,74,.4);color:#15803d}
+body.light .dtr-unit-panel{background:#ffffff;border-color:rgba(30,108,242,.28);box-shadow:0 12px 28px rgba(19,35,63,.16)}
+body.light .dtr-unit-option{color:#0f1f3d}
+body.light .dtr-unit-option:hover{background:rgba(30,108,242,.08)}
+body.light .dtr-unit-option.is-checked{background:rgba(30,108,242,.14);border-color:rgba(30,108,242,.36)}
 body.light input::placeholder,body.light textarea::placeholder{color:#4a5a78}
 body.light label{color:#4a5a78}
 body.light .muted,body.light .stat span,body.light .thread-preview,body.light .thread-time,body.light .msgr-time,body.light .chat-head small,body.light .story small{color:#4a5a78}
@@ -1397,9 +1432,208 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
 @media(prefers-reduced-motion:reduce){
   #appAmbientBg *::before,#appAmbientBg *::after,#appAmbientBg *{animation:none!important}
 }
+
+/* ===== REALISTIC 3D / 4K ANIMATED MAIN SPLASH SCREEN ===== */
+.main-splash{
+  position:fixed;inset:0;z-index:950;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  overflow:hidden;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));
+  background:
+    radial-gradient(ellipse 85% 58% at 50% 24%,rgba(37,99,235,.28) 0%,rgba(14,42,96,.18) 42%,transparent 75%),
+    radial-gradient(circle at 50% 52%,rgba(255,229,0,.07) 0%,transparent 52%),
+    linear-gradient(180deg,#020612 0%,#061229 52%,#030816 100%);
+  perspective:1200px;
+  transition:opacity .44s cubic-bezier(.16,1,.3,1),transform .44s cubic-bezier(.16,1,.3,1),visibility .44s;
+  will-change:opacity,transform;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+}
+.main-splash.is-leaving{opacity:0;transform:scale(1.035);pointer-events:none}
+.splash-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;opacity:.9}
+.splash-spotlight{
+  position:absolute;top:-18%;left:50%;width:min(760px,130vw);height:125%;transform:translateX(-50%);pointer-events:none;z-index:1;
+  background:conic-gradient(from 162deg at 50% 0%,transparent 0deg,rgba(96,165,250,.15) 14deg,rgba(255,255,255,.07) 18deg,rgba(56,189,248,.12) 24deg,transparent 38deg);
+  filter:blur(20px);
+  animation:splashBeamPulse 3.6s ease-in-out infinite;
+}
+.splash-rails{
+  position:absolute;inset:0;pointer-events:none;z-index:1;max-width:680px;margin:auto;
+}
+.splash-rail{
+  position:absolute;top:-10%;bottom:-10%;width:2px;opacity:.38;
+  background:linear-gradient(180deg,transparent 0%,rgba(148,163,184,.55) 28%,rgba(56,189,248,.85) 50%,rgba(148,163,184,.4) 76%,transparent 100%);
+  box-shadow:0 0 14px rgba(56,189,248,.32);
+}
+.splash-rail.left{left:10%}
+.splash-rail.right{right:10%}
+.splash-floor{
+  position:absolute;left:-25%;right:-25%;bottom:-18%;height:56%;z-index:1;pointer-events:none;
+  transform:rotateX(76deg);transform-origin:bottom center;
+  background:
+    linear-gradient(180deg,rgba(5,14,32,0) 0%,rgba(15,36,74,.52) 45%,rgba(3,9,22,.96) 100%),
+    repeating-linear-gradient(90deg,rgba(56,189,248,.12) 0 1px,transparent 1px 64px),
+    repeating-linear-gradient(0deg,rgba(56,189,248,.10) 0 1px,transparent 1px 64px);
+  -webkit-mask-image:radial-gradient(ellipse 72% 80% at 50% 60%,#000 18%,transparent 85%);
+  mask-image:radial-gradient(ellipse 72% 80% at 50% 60%,#000 18%,transparent 85%);
+}
+.splash-stage{
+  position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;text-align:center;
+  transform-style:preserve-3d;max-width:520px;width:100%;
+}
+.splash-logo-wrap{
+  position:relative;width:clamp(210px,48vw,310px);aspect-ratio:356/196;
+  transform-style:preserve-3d;
+  animation:splashHero3d 1.75s cubic-bezier(.16,1,.3,1) forwards;
+  will-change:transform,opacity,filter;
+}
+.splash-logo-stack{
+  position:relative;width:100%;height:100%;transform-style:preserve-3d;
+  animation:splashFloat3d 4.2s ease-in-out 1.65s infinite;
+}
+.splash-logo-layer{
+  position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;
+  pointer-events:none;
+}
+.splash-logo-layer.depth-5{transform:translateZ(-16px);filter:brightness(.22) contrast(1.25);opacity:.95}
+.splash-logo-layer.depth-4{transform:translateZ(-13px);filter:brightness(.32) contrast(1.2);opacity:.96}
+.splash-logo-layer.depth-3{transform:translateZ(-10px);filter:brightness(.44) contrast(1.15);opacity:.97}
+.splash-logo-layer.depth-2{transform:translateZ(-7px);filter:brightness(.58) saturate(1.1);opacity:.98}
+.splash-logo-layer.depth-1{transform:translateZ(-3.5px);filter:brightness(.76) saturate(1.12);opacity:.99}
+.splash-logo-layer.face{
+  transform:translateZ(0);
+  filter:drop-shadow(0 22px 34px rgba(0,0,0,.78)) drop-shadow(0 0 26px rgba(30,108,242,.42));
+}
+.splash-logo-sheen{
+  position:absolute;inset:2% 1% 2% 1%;pointer-events:none;z-index:4;border-radius:10px;overflow:hidden;
+  transform:translateZ(2px);
+}
+.splash-logo-sheen::after{
+  content:"";position:absolute;top:-30%;bottom:-30%;left:-60%;width:48%;
+  background:linear-gradient(108deg,transparent 0%,rgba(255,255,255,0) 28%,rgba(255,255,255,.52) 50%,rgba(255,255,255,0) 72%,transparent 100%);
+  transform:skewX(-20deg) translateX(-120%);
+  animation:splashSheenSweep 2.35s cubic-bezier(.22,1,.36,1) .38s 2;
+}
+.splash-logo-reflection{
+  width:clamp(210px,48vw,310px);height:66px;margin-top:4px;pointer-events:none;position:relative;
+  transform-origin:top center;
+  transform:scaleY(-.56) rotateX(18deg);
+  opacity:.34;
+  filter:blur(2.2px) saturate(1.2);
+  -webkit-mask-image:linear-gradient(to top,rgba(0,0,0,.92) 0%,rgba(0,0,0,.3) 48%,transparent 96%);
+  mask-image:linear-gradient(to top,rgba(0,0,0,.92) 0%,rgba(0,0,0,.3) 48%,transparent 96%);
+  animation:splashReflectIn 1.4s cubic-bezier(.16,1,.3,1) forwards;
+}
+.splash-logo-reflection svg{width:100%;height:clamp(115px,26vw,170px);display:block}
+.splash-contact-shadow{
+  width:clamp(190px,44vw,285px);height:18px;margin-top:-10px;border-radius:50%;
+  background:radial-gradient(ellipse at center,rgba(0,0,0,.85) 0%,rgba(30,108,242,.26) 45%,transparent 75%);
+  filter:blur(5px);
+  animation:splashShadowTighten 1.4s cubic-bezier(.16,1,.3,1) forwards;
+}
+.splash-brand-title{
+  margin:14px 0 4px;
+  font-family:'Orbitron','Montserrat',sans-serif!important;
+  font-size:clamp(20px,4.5vw,32px);font-weight:800;letter-spacing:.12em;text-transform:uppercase;
+  color:#f8fbff;text-shadow:0 4px 24px rgba(47,140,255,.45),0 2px 6px rgba(0,0,0,.75);
+  opacity:0;transform:translate3d(0,16px,0);
+  animation:splashTextRise .75s cubic-bezier(.16,1,.3,1) .35s forwards;
+}
+.splash-brand-sub{
+  margin:0 0 22px;
+  font-family:'Montserrat',sans-serif!important;
+  font-size:clamp(11px,2.5vw,13.5px);font-weight:600;letter-spacing:.26em;text-transform:uppercase;
+  color:#9cc2ff;
+  opacity:0;transform:translate3d(0,12px,0);
+  animation:splashTextRise .75s cubic-bezier(.16,1,.3,1) .52s forwards;
+}
+.splash-progress-track{
+  width:min(240px,64vw);height:3px;border-radius:999px;overflow:hidden;
+  background:rgba(148,163,184,.2);box-shadow:inset 0 1px 2px rgba(0,0,0,.6);
+  opacity:0;animation:splashTextRise .5s ease .45s forwards;
+}
+.splash-progress-fill{
+  width:100%;height:100%;border-radius:inherit;transform-origin:left center;
+  background:linear-gradient(90deg,#1e6cf2 0%,#38bdf8 55%,#ffe500 100%);
+  box-shadow:0 0 12px rgba(56,189,248,.65);
+  transform:scaleX(.04);
+  animation:splashBarLoad 5s cubic-bezier(.22,1,.36,1) forwards;
+}
+.splash-skip-hint{
+  margin-top:14px;font-size:11.5px;letter-spacing:.08em;color:rgba(191,219,254,.68);
+  opacity:0;animation:splashTextRise .6s ease .7s forwards;
+}
+@keyframes splashHero3d{
+  0%{opacity:0;transform:translate3d(0,34px,-190px) rotateX(26deg) rotateY(-20deg) scale(.76)}
+  58%{opacity:1;transform:translate3d(0,-5px,24px) rotateX(-4deg) rotateY(6deg) scale(1.03)}
+  100%{opacity:1;transform:translate3d(0,0,0) rotateX(4deg) rotateY(0deg) scale(1)}
+}
+@keyframes splashFloat3d{
+  0%,100%{transform:rotateX(4deg) rotateY(-3deg) translate3d(0,0,0)}
+  50%{transform:rotateX(-2deg) rotateY(3deg) translate3d(0,-6px,10px)}
+}
+@keyframes splashSheenSweep{
+  0%{transform:skewX(-20deg) translateX(-120%)}
+  100%{transform:skewX(-20deg) translateX(360%)}
+}
+@keyframes splashReflectIn{
+  0%{opacity:0;transform:scaleY(-.42) rotateX(18deg) translateY(10px)}
+  100%{opacity:.34;transform:scaleY(-.56) rotateX(18deg) translateY(0)}
+}
+@keyframes splashShadowTighten{
+  0%{opacity:.2;transform:scale(.68)}
+  100%{opacity:.9;transform:scale(1)}
+}
+@keyframes splashBeamPulse{
+  0%,100%{opacity:.78;transform:translateX(-50%) scaleX(1)}
+  50%{opacity:1;transform:translateX(-50%) scaleX(1.06)}
+}
+@keyframes splashTextRise{
+  to{opacity:1;transform:translate3d(0,0,0)}
+}
+@keyframes splashBarLoad{
+  0%{transform:scaleX(.04)}
+  28%{transform:scaleX(.38)}
+  68%{transform:scaleX(.78)}
+  100%{transform:scaleX(1)}
+}
+@media(prefers-reduced-motion:reduce){
+  .splash-logo-wrap,.splash-logo-stack,.splash-logo-sheen::after,.splash-logo-reflection,.splash-contact-shadow,.splash-spotlight,.splash-brand-title,.splash-brand-sub,.splash-progress-track,.splash-progress-fill,.splash-skip-hint{
+    animation:none!important;opacity:1!important;transform:none!important;
+  }
+  .splash-logo-reflection{transform:scaleY(-.56)!important;opacity:.28!important}
+}
 </style>
 </head>
 <body>
+
+<div id="mainSplash" class="main-splash" role="dialog" aria-label="EESI Elevators loading">
+  <canvas id="splashParticles" class="splash-canvas" aria-hidden="true"></canvas>
+  <div class="splash-spotlight" aria-hidden="true"></div>
+  <div class="splash-rails" aria-hidden="true">
+    <div class="splash-rail left"></div>
+    <div class="splash-rail right"></div>
+  </div>
+  <div class="splash-floor" aria-hidden="true"></div>
+  <div class="splash-stage">
+    <div class="splash-logo-wrap">
+      <div class="splash-logo-stack">
+        <svg class="splash-logo-layer depth-5" viewBox="0 0 356 196" aria-hidden="true"><use href="#eesiLogo4k"/></svg>
+        <svg class="splash-logo-layer depth-4" viewBox="0 0 356 196" aria-hidden="true"><use href="#eesiLogo4k"/></svg>
+        <svg class="splash-logo-layer depth-3" viewBox="0 0 356 196" aria-hidden="true"><use href="#eesiLogo4k"/></svg>
+        <svg class="splash-logo-layer depth-2" viewBox="0 0 356 196" aria-hidden="true"><use href="#eesiLogo4k"/></svg>
+        <svg class="splash-logo-layer depth-1" viewBox="0 0 356 196" aria-hidden="true"><use href="#eesiLogo4k"/></svg>
+        <svg class="splash-logo-layer face" viewBox="0 0 356 196" role="img" aria-label="EESI Elevators 3D Logo"><use href="#eesiLogo4k"/></svg>
+        <div class="splash-logo-sheen" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div class="splash-contact-shadow" aria-hidden="true"></div>
+    <div class="splash-logo-reflection" aria-hidden="true">
+      <svg viewBox="0 0 356 196"><use href="#eesiLogo4k"/></svg>
+    </div>
+    <h1 class="splash-brand-title">EESI ELEVATORS</h1>
+    <p class="splash-brand-sub">Operations Console</p>
+    <div class="splash-progress-track" aria-hidden="true"><div class="splash-progress-fill"></div></div>
+    <div id="splashStatusHint" class="splash-skip-hint">Initializing Console · Tap to continue</div>
+  </div>
+</div>
 
 <div id="appAmbientBg" aria-hidden="true">
   <div class="ambient-sky"></div>
@@ -1412,9 +1646,31 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
   <div class="ambient-lightning"></div>
 </div>
 <div id="appWatermark" class="hidden" aria-hidden="true"></div>
-<div id="offlineBanner" class="hidden">⚠️ No Internet Connection. Please check your network.</div>
+<div id="offlineBanner" class="hidden" role="status" aria-live="polite"><span>📡 Offline Mode — Cached view active</span><button type="button" class="gray small-btn" style="padding:3px 9px;min-height:26px;font-size:11.5px;border-radius:999px;" onclick="checkConnectionNow()">Retry Sync</button></div>
 
 <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="eesiRoof3d" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="45%" stop-color="#1e6cf2"/>
+      <stop offset="100%" stop-color="#0f3a96"/>
+    </linearGradient>
+    <linearGradient id="eesiGold3d" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff78a"/>
+      <stop offset="48%" stop-color="#ffe500"/>
+      <stop offset="100%" stop-color="#d4a700"/>
+    </linearGradient>
+    <linearGradient id="eesiTile3d" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="52%" stop-color="#1e6cf2"/>
+      <stop offset="100%" stop-color="#1241a8"/>
+    </linearGradient>
+    <linearGradient id="eesiLetter3d" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="78%" stop-color="#e8f1ff"/>
+      <stop offset="100%" stop-color="#bfd6ff"/>
+    </linearGradient>
+  </defs>
   <symbol id="eesiLogo" viewBox="0 0 356 196">
     <polygon points="10,58 178,14 346,58" fill="#1e6cf2" stroke="#111" stroke-width="2" stroke-linejoin="miter"/>
     <rect x="3" y="58" width="350" height="134" fill="#ffe500" stroke="#111" stroke-width="2"/>
@@ -1425,6 +1681,36 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <rect x="268.25" y="66" width="76.75" height="118"/>
     </g>
     <g fill="#fff" font-family="Arial Black,Helvetica Neue,Arial,sans-serif" font-weight="900" font-size="96" text-anchor="middle">
+      <text x="49.4" y="159">E</text>
+      <text x="135.1" y="159">E</text>
+      <text x="220.9" y="159">S</text>
+      <text x="306.6" y="159">I</text>
+    </g>
+  </symbol>
+  <symbol id="eesiLogo4k" viewBox="0 0 356 196">
+    <polygon points="10,58 178,14 346,58" fill="url(#eesiRoof3d)" stroke="#09152c" stroke-width="2.2" stroke-linejoin="miter"/>
+    <polyline points="16,56 178,16 340,56" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6"/>
+    <rect x="3" y="58" width="350" height="134" rx="2" fill="url(#eesiGold3d)" stroke="#09152c" stroke-width="2.2"/>
+    <rect x="4.5" y="59.5" width="347" height="131" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1.2"/>
+    <g fill="url(#eesiTile3d)">
+      <rect x="11" y="66" width="76.75" height="118" rx="1"/>
+      <rect x="96.75" y="66" width="76.75" height="118" rx="1"/>
+      <rect x="182.5" y="66" width="76.75" height="118" rx="1"/>
+      <rect x="268.25" y="66" width="76.75" height="118" rx="1"/>
+    </g>
+    <g fill="none" stroke="rgba(255,255,255,.28)" stroke-width="1">
+      <rect x="11.5" y="66.5" width="75.75" height="117"/>
+      <rect x="97.25" y="66.5" width="75.75" height="117"/>
+      <rect x="183" y="66.5" width="75.75" height="117"/>
+      <rect x="268.75" y="66.5" width="75.75" height="117"/>
+    </g>
+    <g fill="rgba(5,14,34,.45)" font-family="Arial Black,Helvetica Neue,Arial,sans-serif" font-weight="900" font-size="96" text-anchor="middle">
+      <text x="51.2" y="161.2">E</text>
+      <text x="136.9" y="161.2">E</text>
+      <text x="222.7" y="161.2">S</text>
+      <text x="308.4" y="161.2">I</text>
+    </g>
+    <g fill="url(#eesiLetter3d)" font-family="Arial Black,Helvetica Neue,Arial,sans-serif" font-weight="900" font-size="96" text-anchor="middle">
       <text x="49.4" y="159">E</text>
       <text x="135.1" y="159">E</text>
       <text x="220.9" y="159">S</text>
@@ -1487,7 +1773,6 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
           Continue with Facebook
         </button>
       </div>
-      <button id="authInstallBtn" class="gray full hidden" type="button" onclick="triggerPwaInstall()">📲 Install App on Phone</button>
       <p id="authStatus" class="status" role="status">Loading…</p>
     </div>
   </div>
@@ -1651,8 +1936,9 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <button class="gray" type="button" style="width:100%" onclick="previewNotificationSound()">Preview sound / vibration</button>
     </div>
 
-    <h3>Official Android &amp; Phone App</h3>
-    <button id="settingsInstallBtn" class="btn" type="button" style="width:100%" onclick="triggerPwaInstall()">🤖 Install Android / Phone App</button>
+    <h3>Android &amp; iPhone App</h3>
+    <div id="androidInstalledBadge" class="badge hidden" style="margin:0 0 8px;display:inline-block;">✓ Installed as Mobile App</div>
+    <button id="settingsInstallBtn" class="btn" type="button" style="width:100%" onclick="triggerPwaInstall()">📲 Install Android / iPhone App</button>
     <button class="gray" type="button" style="width:100%" onclick="changePassword()">Change password</button>
     <button class="red" type="button" style="width:100%" onclick="signOut()">Sign out</button>
   </div>
@@ -2018,13 +2304,24 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
           <div class="field"><label for="dtrDate">Date</label><input id="dtrDate" type="date"></div>
           <div class="row">
             <div class="field"><label for="dtrLocation">Work location</label><input id="dtrLocation" list="dtrSiteDatalist" placeholder="Select or type site"><datalist id="dtrSiteDatalist"></datalist></div>
-            <div class="field"><label for="dtrUnit">Unit (connected)</label><select id="dtrUnit"><option value="">General / All Units</option></select></div>
+            <div class="field">
+              <label for="dtrUnitTrigger">Units (multi-select · connected)</label>
+              <input id="dtrUnit" type="hidden" value="">
+              <div id="dtrUnitPicker" class="dtr-unit-picker">
+                <button id="dtrUnitTrigger" type="button" class="dtr-unit-trigger" aria-expanded="false" aria-haspopup="listbox">
+                  <span class="dtr-unit-placeholder">General / All Units</span>
+                  <span class="dtr-unit-caret">▾</span>
+                </button>
+                <div id="dtrUnitPanel" class="dtr-unit-panel hidden" role="listbox" aria-multiselectable="true"></div>
+              </div>
+            </div>
           </div>
           <div class="field"><label for="dtrJob">Work description</label><input id="dtrJob"></div>
           <div class="row">
             <div class="field"><label for="dtrIn">Time in (12-Hour)</label><input id="dtrIn" type="hidden"></div>
             <div class="field"><label for="dtrOut">Time out (12-Hour)</label><input id="dtrOut" type="hidden"></div>
           </div>
+          <div class="field"><label for="dtrApprovedBy">Approved By (optional — shown in APPROVED BY: column)</label><input id="dtrApprovedBy" placeholder="e.g. EXTEND, SUNDAY DUTY, Supervisor"></div>
           <div id="dtrFormDurationHint" class="muted" style="font-size:12px;margin:-4px 0 8px;"></div>
           <div class="field" style="margin-bottom:6px;">
             <label class="check-row" style="margin:0;">
@@ -2036,6 +2333,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
               <input type="checkbox" id="dtrOvertimeApproved" style="width:auto;"> ⏱️ Requested O.T. (9h/day is standard for any Time In/Out · beyond 9h counts as O.T. only when requested)
             </label>
           </div>
+          <div id="dtrFillHalfSheetMatch" class="card hidden" style="margin:6px 0 10px;padding:8px 10px;background:rgba(47,140,255,.08);border-color:rgba(47,140,255,.32);font-size:12px;"></div>
           <div class="inline-actions">
             <button class="btn" type="button" onclick="addDtr()">Add entry</button>
             <button class="gray" type="button" onclick="clearDtrForm()">Clear form</button>
@@ -2131,6 +2429,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
             <select id="dtrPreviewEmployee"></select>
           </div>
         </div>
+        <div id="dtrDraftSyncBar" class="card hidden" style="margin:0 auto 10px;padding:9px 12px;background:rgba(34,197,94,.1);border-color:rgba(34,197,94,.38);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"></div>
         <div class="dtr-paper-scroll"><div id="dtrPaper" class="dtr-paper"></div></div>
         <div class="dtr-actions">
           <button id="dtrBtnJpeg" class="green" type="button" onclick="downloadDtr()">📷 Download &amp; Share JPEG</button>
@@ -2650,13 +2949,13 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     </div>
   </div>
 
-  <div id="androidInstallBanner" class="android-install-banner hidden" role="region" aria-label="Install Official Android App">
+  <div id="androidInstallBanner" class="android-install-banner hidden" role="region" aria-label="Install Official Mobile App">
     <img src="/pwa-192x192.png" alt="EESI Ops">
     <div class="android-install-meta">
-      <div class="android-install-title">EESI Elevators, Inc. · Official</div>
-      <div class="android-install-sub">Install Android App · Sound &amp; Vibration Alerts</div>
+      <div id="mobileBannerTitle" class="android-install-title">EESI Elevators, Inc. · Mobile App</div>
+      <div id="mobileBannerSub" class="android-install-sub">Install Android / iPhone App · Alerts &amp; GPS</div>
     </div>
-    <button class="btn small-btn" type="button" onclick="triggerPwaInstall()">Install</button>
+    <button id="mobileBannerInstallBtn" class="btn small-btn" type="button" onclick="triggerPwaInstall()">Install</button>
     <button class="gray small-btn" type="button" onclick="dismissAndroidInstallBanner()" aria-label="Dismiss install banner">✕</button>
   </div>
 
@@ -2973,22 +3272,22 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <img src="/pwa-192x192.png" alt="EESI Elevators, Inc.">
       <div>
         <h2 id="iosInstallTitle" style="margin:0;font-size:17px;">EESI Elevators, Inc.</h2>
-        <div class="android-official-tag">✓ Official Android &amp; Mobile App</div>
-        <div class="muted" style="font-size:12px;">Standalone app with sound, vibration &amp; live GPS</div>
+        <div class="android-official-tag">✓ Official Android &amp; iPhone App</div>
+        <div class="muted" style="font-size:12px;">Fullscreen standalone app with alerts &amp; live GPS</div>
       </div>
     </div>
     <div class="android-feature-grid">
       <div class="android-feature-tile">🔊 <b>Sound Alerts</b><br><span class="muted" style="font-size:11px;">Ringtone on messages &amp; mentions</span></div>
-      <div class="android-feature-tile">📳 <b>Vibrate Alerts</b><br><span class="muted" style="font-size:11px;">Android haptic &amp; pulse alerts</span></div>
+      <div class="android-feature-tile">📱 <b>Android &amp; iOS</b><br><span class="muted" style="font-size:11px;">Home Screen app + haptic alerts</span></div>
     </div>
-    <button id="activateAndroidAlertsBtn" class="green" type="button" style="width:100%;margin-bottom:8px;" onclick="activateAndroidSoundAndVibration()">🔔 Activate &amp; Test Sound + Vibration</button>
+    <button id="activateAndroidAlertsBtn" class="green" type="button" style="width:100%;margin-bottom:8px;" onclick="activateAndroidSoundAndVibration()">🔔 Activate &amp; Test Alerts</button>
     <p id="androidAlertsStatus" class="muted" style="font-size:12px;margin:0 0 10px;"></p>
-    <button id="androidSheetInstallBtn" class="btn" type="button" style="width:100%;margin-bottom:10px;" onclick="installFromAndroidSheet()">📲 Install on Android Home Screen</button>
+    <button id="androidSheetInstallBtn" class="btn" type="button" style="width:100%;margin-bottom:10px;" onclick="installFromAndroidSheet()">📲 Install on Android / iPhone</button>
     <div id="androidInstallStepsBox" class="item" style="text-align:left;line-height:1.55;font-size:12.5px;margin-bottom:10px;">
       <b>Android (Chrome / Edge / Samsung Internet):</b><br>
       Tap the Install button above or tap browser menu <b>⋮</b> → <b>Install app</b> / <b>Add to Home screen</b>.<br><br>
       <b>iPhone / iPad (Safari):</b><br>
-      Tap <b>Share</b> (↑) → <b>Add to Home Screen</b> → <b>Add</b>.
+      Tap <b>Share</b> (↑) at the bottom/top bar → <b>Add to Home Screen</b> → <b>Add</b>.
     </div>
     <button class="gray" type="button" style="width:100%" onclick="closeIosInstallModal()">Close</button>
   </div>
@@ -3051,7 +3350,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <div class="field"><label for="editDtrLocation">Location</label><input id="editDtrLocation" placeholder="Site code / name"></div>
     </div>
     <div class="row">
-      <div class="field"><label for="editDtrUnit">Unit</label><input id="editDtrUnit" placeholder="Optional unit"></div>
+      <div class="field"><label for="editDtrUnit">Units (comma-separated)</label><input id="editDtrUnit" placeholder="Optional units (e.g. Unit 1, Unit 2)"><div id="editDtrUnitQuickChips" class="dtr-edit-unit-chips"></div></div>
       <div class="field"><label for="editDtrApprovedBy">Approved By (e.g. EXTEND, SUNDAY DUTY)</label><input id="editDtrApprovedBy" placeholder="EXTEND / SUNDAY DUTY"></div>
     </div>
     <div class="field"><label for="editDtrJob">Work Description</label><textarea id="editDtrJob" rows="2"></textarea></div>

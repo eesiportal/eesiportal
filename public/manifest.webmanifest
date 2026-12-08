@@ -3,6 +3,8 @@
   "name": "EESI Elevators, Inc.",
   "short_name": "EESI Ops",
   "description": "Official EESI Elevators, Inc. operations console with reports, DTR, payroll, scheduling, live GPS map, push notifications with sound and vibration, and team chat.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -10,6 +12,11 @@
   "orientation": "portrait-primary",
   "theme_color": "#060e1f",
   "background_color": "#060e1f",
+  "prefer_related_applications": false,
+  "handle_links": "preferred",
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
   "categories": ["business", "productivity", "utilities"],
   "icons": [
     {

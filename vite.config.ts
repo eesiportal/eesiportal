@@ -12,12 +12,23 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'push-sw.js', 'icons/icon-192.png'],
+        includeAssets: [
+          'favicon.ico',
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'push-sw.js',
+          'icons/icon-192.png',
+        ],
         manifest: {
           id: '/',
           name: 'EESI Elevators, Inc.',
           short_name: 'EESI Ops',
-          description: 'Official EESI Elevators, Inc. operations console with reports, DTR, payroll, scheduling, live GPS map, sound and vibration alerts, and team chat.',
+          description: 'Official EESI Elevators, Inc. mobile app for Android & iPhone with reports, DTR, payroll, scheduling, live GPS map, alerts, and team chat.',
+          lang: 'en',
+          dir: 'ltr',
           theme_color: '#060e1f',
           background_color: '#060e1f',
           display: 'standalone',
@@ -25,6 +36,8 @@ export default defineConfig(() => {
           orientation: 'portrait-primary',
           scope: '/',
           start_url: '/',
+          prefer_related_applications: false,
+          categories: ['business', 'productivity', 'utilities'],
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -83,6 +96,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+          navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/\.netlify\//],
           runtimeCaching: [
             {

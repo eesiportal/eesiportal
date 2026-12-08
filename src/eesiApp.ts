@@ -206,6 +206,7 @@ import {
   closeAppDrawer,
   closeChangePasswordModal,
   closeEditDtr,
+  closeTransientPageOverlays,
   closeLeaveFormOverlay,
   closeLeaveSheetPreview,
   closeScheduleFormOverlay,
@@ -330,6 +331,7 @@ import {
   renderTravel,
   renderUnitSiteOptions,
   renderUnits,
+  rescanTimeLogPhoto,
   resetPayrollInputs,
   resetSignatureState,
   runSearch,
@@ -903,6 +905,7 @@ function exposeWindowGlobals(): void {
     toggleTimePhotoRepAccess,
     sendTimeLogNote,
     deleteTimeLog,
+    rescanTimeLogPhoto,
     openQuickTimeAction,
     clearSignature,
     clearSignaturePhoto,
@@ -1033,6 +1036,113 @@ function exposeWindowGlobals(): void {
   });
 }
 
+/* ==================== MAIN 3D/4K SPLASH CONTROLLER ==================== */
+let mainSplashDone = false;
+let mainSplashMinReached = false;
+let mainSplashAppReady = false;
+let mainSplashRaf = 0;
+
+function hideMainSplashNow(): void {
+  if (mainSplashDone) return;
+  mainSplashDone = true;
+  if (mainSplashRaf) {
+    cancelAnimationFrame(mainSplashRaf);
+    mainSplashRaf = 0;
+  }
+  const el = $("mainSplash");
+  if (!el) return;
+  el.classList.add("is-leaving");
+  setTimeout(() => {
+    el.classList.add("hidden");
+  }, 450);
+}
+
+function tryDismissMainSplash(): void {
+  if (mainSplashDone) return;
+  if (mainSplashMinReached && mainSplashAppReady) {
+    hideMainSplashNow();
+  }
+}
+
+function markMainSplashAppReady(): void {
+  mainSplashAppReady = true;
+  tryDismissMainSplash();
+}
+
+function initMainSplash(): void {
+  const splash = $("mainSplash");
+  if (!splash) {
+    mainSplashDone = true;
+    return;
+  }
+  const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  if (!reduced) {
+    const canvas = $("splashParticles") as HTMLCanvasElement | null;
+    const ctx = canvas?.getContext("2d");
+    if (canvas && ctx) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const resize = () => {
+        canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+        canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      };
+      resize();
+      const motes = Array.from({ length: 34 }, (_, i) => ({
+        x: Math.random(),
+        y: Math.random(),
+        r: (0.8 + (i % 4) * 0.45) * dpr,
+        vy: -(0.0005 + Math.random() * 0.0012),
+        vx: (Math.random() - 0.5) * 0.0003,
+        alpha: 0.2 + Math.random() * 0.55,
+        gold: i % 5 === 0,
+      }));
+      const tick = () => {
+        if (mainSplashDone) return;
+        const w = canvas.width;
+        const h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+        for (const m of motes) {
+          m.x += m.vx;
+          m.y += m.vy;
+          if (m.y < -0.02) { m.y = 1.02; m.x = Math.random(); }
+          if (m.x < 0) m.x = 1;
+          if (m.x > 1) m.x = 0;
+          ctx.beginPath();
+          ctx.arc(m.x * w, m.y * h, m.r, 0, Math.PI * 2);
+          ctx.fillStyle = m.gold
+            ? `rgba(255, 229, 0, ${m.alpha})`
+            : `rgba(147, 197, 253, ${m.alpha})`;
+          ctx.fill();
+        }
+        mainSplashRaf = requestAnimationFrame(tick);
+      };
+      mainSplashRaf = requestAnimationFrame(tick);
+    }
+  }
+
+  const minDelay = reduced ? 250 : 5000;
+  setTimeout(() => {
+    mainSplashMinReached = true;
+    tryDismissMainSplash();
+  }, minDelay);
+
+  // Safety deadline so splash can never stall boot
+  setTimeout(() => {
+    hideMainSplashNow();
+  }, 6500);
+
+  const skip = () => {
+    if (mainSplashAppReady || reduced) hideMainSplashNow();
+    else {
+      mainSplashMinReached = true;
+      setTimeout(() => hideMainSplashNow(), 180);
+    }
+  };
+  splash.addEventListener("click", skip, { once: true });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && !mainSplashDone) hideMainSplashNow();
+  }, { once: true });
+}
+
 /* ==================== AUTH UI ==================== */
 let pendingAuthNotice = "";
 
@@ -1046,10 +1156,12 @@ function showAuth(message?: string): void {
   $("authScreen")?.classList.remove("hidden");
   $("app")?.classList.add("hidden");
   setAuthStatus(message || "Sign in to continue.");
+  markMainSplashAppReady();
 }
 function showApp(): void {
   $("authScreen")?.classList.add("hidden");
   $("app")?.classList.remove("hidden");
+  markMainSplashAppReady();
 }
 function showLoginForm(): void {
   $("loginForm")?.classList.remove("hidden");
@@ -1552,6 +1664,7 @@ async function startSession(): Promise<void> {
 }
 
 export function initEesiApp(): void {
+  initMainSplash();
   runtime.APP_REDIRECT_URL =
     location.protocol === "file:"
       ? location.href.split(/[?#]/)[0]
@@ -1591,6 +1704,35 @@ export function initEesiApp(): void {
   initSiteMapControls();
   initChatWiring();
   initFeatureWiring();
+
+  if (!window.__eesiAndroidPopstateWired) {
+    window.__eesiAndroidPopstateWired = true;
+    try {
+      history.replaceState({ eesiPage: runtime.currentPage || "home" }, "", window.location.href);
+    } catch {}
+    window.addEventListener("popstate", () => {
+      if (!state.userId) return;
+      if (closeTransientPageOverlays()) {
+        try { history.pushState({ eesiPage: runtime.currentPage || "home" }, "", window.location.pathname + window.location.search); } catch {}
+        return;
+      }
+      if (state.activeThread) {
+        try { closeChat(); } catch {}
+        try { history.pushState({ eesiPage: runtime.currentPage || "chat" }, "", window.location.pathname + window.location.search); } catch {}
+        return;
+      }
+      if (runtime.currentPage && runtime.currentPage !== "home") {
+        go("home", { fromPopstate: true });
+      }
+    });
+    window.addEventListener("unhandledrejection", (ev) => {
+      const reason = ev?.reason;
+      const msg = String(reason?.message || reason || "");
+      if (/failed to fetch|networkerror|load failed|aborterror|the operation was aborted/i.test(msg)) {
+        ev.preventDefault();
+      }
+    });
+  }
 
   applyDisplaySettings();
   applyTheme(localStorage.getItem("eesi-theme") || "dark");

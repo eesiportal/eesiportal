@@ -2021,5 +2021,298 @@ END $$;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.payroll_deduction_presets TO authenticated;
 GRANT EXECUTE ON FUNCTION public.upsert_payroll_deduction_preset(UUID, NUMERIC, NUMERIC, NUMERIC, NUMERIC, NUMERIC, NUMERIC) TO authenticated;
 
+/* 21. FILL DTR <-> HALF-SHEET 1:1 SYNC & ANDROID PWA DEVICE METADATA */
+ALTER TABLE public.dtr_entries ADD COLUMN IF NOT EXISTS approved_by TEXT;
+ALTER TABLE public.dtr_entries ADD COLUMN IF NOT EXISTS nightshift_repair BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.dtr_entries ADD COLUMN IF NOT EXISTS overtime_approved BOOLEAN NOT NULL DEFAULT TRUE;
+
+UPDATE public.dtr_entries
+SET approved_by = NULLIF(TRIM((regexp_match(job, '\[APPR:\s*([^\]]+)\]'))[1]), '')
+WHERE COALESCE(NULLIF(TRIM(approved_by), ''), '') = ''
+  AND job ~* '\[APPR:\s*[^\]]+\]';
+
+UPDATE public.dtr_entries
+SET nightshift_repair = TRUE
+WHERE COALESCE(nightshift_repair, FALSE) = FALSE
+  AND (
+    job ~* '\[NS_REPAIR\]'
+    OR COALESCE(approved_by, '') ~* 'night\s*shift|operations?\s+(?:to\s+)?(?:fix|install|repair)|(?:fix|install|repair)\s+op|ns[\s/_-]*repair'
+  );
+
+CREATE INDEX IF NOT EXISTS idx_dtr_entries_user_workdate_created
+  ON public.dtr_entries (user_id, work_date, created_at);
+
+ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS platform TEXT NOT NULL DEFAULT 'android';
+ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS sound_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS sound_name TEXT NOT NULL DEFAULT 'bright';
+ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS vibration_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS is_installed BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS installed_at TIMESTAMPTZ;
+ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS app_version TEXT NOT NULL DEFAULT 'android-pwa-v3';
+ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+CREATE OR REPLACE FUNCTION public.register_android_device_prefs(
+  p_platform TEXT DEFAULT 'android',
+  p_sound_enabled BOOLEAN DEFAULT TRUE,
+  p_sound_name TEXT DEFAULT 'bright',
+  p_vibration_enabled BOOLEAN DEFAULT TRUE,
+  p_is_installed BOOLEAN DEFAULT FALSE,
+  p_user_agent TEXT DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_endpoint TEXT;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+  v_endpoint := 'device:' || auth.uid()::TEXT || ':' || COALESCE(NULLIF(TRIM(p_platform), ''), 'android');
+  INSERT INTO public.push_subscriptions (
+    user_id, endpoint, user_agent, platform, sound_enabled, sound_name, vibration_enabled, is_installed, installed_at, app_version, updated_at
+  )
+  VALUES (
+    auth.uid(),
+    v_endpoint,
+    p_user_agent,
+    COALESCE(NULLIF(TRIM(p_platform), ''), 'android'),
+    COALESCE(p_sound_enabled, TRUE),
+    COALESCE(NULLIF(TRIM(p_sound_name), ''), 'bright'),
+    COALESCE(p_vibration_enabled, TRUE),
+    COALESCE(p_is_installed, FALSE),
+    CASE WHEN COALESCE(p_is_installed, FALSE) THEN NOW() ELSE NULL END,
+    'android-pwa-v3',
+    NOW()
+  )
+  ON CONFLICT (endpoint) DO UPDATE SET
+    user_id = auth.uid(),
+    user_agent = COALESCE(EXCLUDED.user_agent, public.push_subscriptions.user_agent),
+    platform = EXCLUDED.platform,
+    sound_enabled = EXCLUDED.sound_enabled,
+    sound_name = EXCLUDED.sound_name,
+    vibration_enabled = EXCLUDED.vibration_enabled,
+    is_installed = EXCLUDED.is_installed OR public.push_subscriptions.is_installed,
+    installed_at = COALESCE(public.push_subscriptions.installed_at, EXCLUDED.installed_at),
+    app_version = EXCLUDED.app_version,
+    updated_at = NOW();
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.register_android_device_prefs(TEXT, BOOLEAN, TEXT, BOOLEAN, BOOLEAN, TEXT) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';
 
+/* 22. MULTI-SELECT DTR UNITS & 3D SPLASH LAUNCH PREFERENCES */
+ALTER TABLE public.dtr_entries ADD COLUMN IF NOT EXISTS unit_names TEXT[] NOT NULL DEFAULT '{}'::TEXT[];
+
+CREATE OR REPLACE FUNCTION public.extract_dtr_units(p_job TEXT)
+RETURNS TEXT[]
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  v_raw TEXT;
+  v_out TEXT[];
+BEGIN
+  IF p_job IS NULL THEN
+    RETURN '{}'::TEXT[];
+  END IF;
+  v_raw := (regexp_match(p_job, '\[Unit:\s*([^\]]+)\]'))[1];
+  IF COALESCE(TRIM(v_raw), '') = '' THEN
+    RETURN '{}'::TEXT[];
+  END IF;
+  SELECT COALESCE(array_agg(DISTINCT TRIM(u)), '{}'::TEXT[])
+  INTO v_out
+  FROM unnest(regexp_split_to_array(v_raw, '[,;]+')) AS u
+  WHERE TRIM(u) <> '';
+  RETURN COALESCE(v_out, '{}'::TEXT[]);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.trg_sync_dtr_unit_names_fn()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_parsed TEXT[];
+BEGIN
+  v_parsed := public.extract_dtr_units(NEW.job);
+  IF COALESCE(array_length(v_parsed, 1), 0) > 0 THEN
+    NEW.unit_names := v_parsed;
+  ELSIF NEW.unit_names IS NULL THEN
+    NEW.unit_names := '{}'::TEXT[];
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_dtr_unit_names ON public.dtr_entries;
+CREATE TRIGGER trg_sync_dtr_unit_names
+  BEFORE INSERT OR UPDATE OF job, unit_names ON public.dtr_entries
+  FOR EACH ROW
+  EXECUTE FUNCTION public.trg_sync_dtr_unit_names_fn();
+
+UPDATE public.dtr_entries
+SET unit_names = public.extract_dtr_units(job)
+WHERE COALESCE(array_length(unit_names, 1), 0) = 0
+  AND job ~* '\[Unit:\s*[^\]]+\]';
+
+CREATE INDEX IF NOT EXISTS idx_dtr_entries_unit_names_gin
+  ON public.dtr_entries USING GIN (unit_names);
+
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS splash_animation_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS last_splash_at TIMESTAMPTZ;
+
+NOTIFY pgrst, 'reload schema';
+
+/* 23. 5-SECOND MAIN SPLASH & ANDROID / IPHONE MOBILE APP SUPPORT */
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS splash_duration_ms INTEGER NOT NULL DEFAULT 5000,
+  ADD COLUMN IF NOT EXISTS mobile_platform TEXT NOT NULL DEFAULT 'web';
+
+UPDATE public.user_launcher_prefs
+SET splash_duration_ms = 5000
+WHERE splash_duration_ms IS DISTINCT FROM 5000;
+
+ALTER TABLE public.push_subscriptions
+  ADD COLUMN IF NOT EXISTS os_family TEXT NOT NULL DEFAULT 'android',
+  ADD COLUMN IF NOT EXISTS standalone_installed BOOLEAN NOT NULL DEFAULT FALSE;
+
+UPDATE public.push_subscriptions
+SET os_family = CASE
+      WHEN LOWER(COALESCE(platform, '')) = 'ios'
+        OR COALESCE(user_agent, '') ~* 'iphone|ipad|ipod' THEN 'ios'
+      WHEN LOWER(COALESCE(platform, '')) = 'android'
+        OR COALESCE(user_agent, '') ~* 'android' THEN 'android'
+      ELSE 'web'
+    END,
+    standalone_installed = COALESCE(is_installed, FALSE)
+WHERE os_family IS DISTINCT FROM (
+      CASE
+        WHEN LOWER(COALESCE(platform, '')) = 'ios'
+          OR COALESCE(user_agent, '') ~* 'iphone|ipad|ipod' THEN 'ios'
+        WHEN LOWER(COALESCE(platform, '')) = 'android'
+          OR COALESCE(user_agent, '') ~* 'android' THEN 'android'
+        ELSE 'web'
+      END
+    )
+   OR standalone_installed IS DISTINCT FROM COALESCE(is_installed, FALSE);
+
+CREATE OR REPLACE FUNCTION public.register_mobile_device_prefs(
+  p_platform TEXT DEFAULT 'android',
+  p_sound_enabled BOOLEAN DEFAULT TRUE,
+  p_sound_name TEXT DEFAULT 'bright',
+  p_vibration_enabled BOOLEAN DEFAULT TRUE,
+  p_is_installed BOOLEAN DEFAULT FALSE,
+  p_user_agent TEXT DEFAULT NULL,
+  p_splash_duration_ms INTEGER DEFAULT 5000
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_platform TEXT;
+  v_os_family TEXT;
+  v_endpoint TEXT;
+  v_splash_ms INTEGER;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_platform := LOWER(COALESCE(NULLIF(TRIM(p_platform), ''), 'android'));
+  v_os_family := CASE
+    WHEN v_platform = 'ios' OR COALESCE(p_user_agent, '') ~* 'iphone|ipad|ipod' THEN 'ios'
+    WHEN v_platform = 'android' OR COALESCE(p_user_agent, '') ~* 'android' THEN 'android'
+    ELSE 'web'
+  END;
+  v_splash_ms := GREATEST(1000, LEAST(10000, COALESCE(p_splash_duration_ms, 5000)));
+  v_endpoint := 'device:' || auth.uid()::TEXT || ':' || v_os_family;
+
+  INSERT INTO public.push_subscriptions (
+    user_id, endpoint, user_agent, platform, os_family,
+    sound_enabled, sound_name, vibration_enabled,
+    is_installed, standalone_installed, installed_at, app_version, updated_at
+  )
+  VALUES (
+    auth.uid(),
+    v_endpoint,
+    p_user_agent,
+    v_os_family,
+    v_os_family,
+    COALESCE(p_sound_enabled, TRUE),
+    COALESCE(NULLIF(TRIM(p_sound_name), ''), 'bright'),
+    COALESCE(p_vibration_enabled, TRUE),
+    COALESCE(p_is_installed, FALSE),
+    COALESCE(p_is_installed, FALSE),
+    CASE WHEN COALESCE(p_is_installed, FALSE) THEN NOW() ELSE NULL END,
+    'mobile-pwa-v4',
+    NOW()
+  )
+  ON CONFLICT (endpoint) DO UPDATE SET
+    user_id = auth.uid(),
+    user_agent = COALESCE(EXCLUDED.user_agent, public.push_subscriptions.user_agent),
+    platform = EXCLUDED.platform,
+    os_family = EXCLUDED.os_family,
+    sound_enabled = EXCLUDED.sound_enabled,
+    sound_name = EXCLUDED.sound_name,
+    vibration_enabled = EXCLUDED.vibration_enabled,
+    is_installed = EXCLUDED.is_installed OR public.push_subscriptions.is_installed,
+    standalone_installed = EXCLUDED.standalone_installed OR public.push_subscriptions.standalone_installed,
+    installed_at = COALESCE(public.push_subscriptions.installed_at, EXCLUDED.installed_at),
+    app_version = EXCLUDED.app_version,
+    updated_at = NOW();
+
+  INSERT INTO public.user_launcher_prefs (
+    user_id, splash_animation_enabled, splash_duration_ms, mobile_platform, last_splash_at, updated_at
+  )
+  VALUES (
+    auth.uid(), TRUE, v_splash_ms, v_os_family, NOW(), NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    splash_duration_ms = EXCLUDED.splash_duration_ms,
+    mobile_platform = EXCLUDED.mobile_platform,
+    last_splash_at = NOW(),
+    updated_at = NOW();
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.register_mobile_device_prefs(TEXT, BOOLEAN, TEXT, BOOLEAN, BOOLEAN, TEXT, INTEGER) TO authenticated;
+
+/* =====================================================================
+   24. TIME LOG AI VISION RESCAN TRACKING & RLS UPDATE POLICY
+   ===================================================================== */
+ALTER TABLE public.dtr_time_logs
+  ADD COLUMN IF NOT EXISTS ai_scan_status TEXT NOT NULL DEFAULT 'verified',
+  ADD COLUMN IF NOT EXISTS ai_retry_count INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS ai_error TEXT,
+  ADD COLUMN IF NOT EXISTS ai_model TEXT,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+DROP POLICY IF EXISTS dtr_time_logs_update ON public.dtr_time_logs;
+CREATE POLICY dtr_time_logs_update ON public.dtr_time_logs
+  FOR UPDATE
+  USING (auth.uid() = user_id OR public.is_manager())
+  WITH CHECK (auth.uid() = user_id OR public.is_manager());
+
+UPDATE public.dtr_time_logs
+SET
+  ai_scan_status = CASE
+    WHEN COALESCE(TRIM(time_24), '') <> '' AND dtr_entry_id IS NOT NULL THEN 'verified'
+    WHEN COALESCE(ai_summary, '') ~* 'busy|pending|re-scan' THEN 'pending'
+    WHEN COALESCE(TRIM(time_24), '') <> '' THEN 'verified'
+    ELSE 'unreadable'
+  END,
+  updated_at = COALESCE(updated_at, created_at, NOW());
+
+CREATE INDEX IF NOT EXISTS idx_dtr_time_logs_pending_scan
+  ON public.dtr_time_logs (user_id, created_at DESC)
+  WHERE ai_scan_status IN ('pending', 'unreadable', 'failed');
+
+NOTIFY pgrst, 'reload schema';

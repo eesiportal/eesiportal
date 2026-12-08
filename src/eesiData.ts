@@ -40,18 +40,17 @@ import { setOptions, importLibrary } from "@googlemaps/js-api-loader";
 import { MarkerClusterer, SuperClusterAlgorithm } from "@googlemaps/markerclusterer";
 import { notifyWeatherOfGpsUpdate, triggerAlert, triggerMentionAlert } from "./eesiSettings";
 
-/* ==================== NETWORK STATUS (STRICT ONLINE MODE) ==================== */
+/* ==================== NETWORK STATUS (ANDROID OFFLINE BANNER) ==================== */
 export function updateNetworkStatus(): void {
   const banner = $("offlineBanner");
   const overlay = $("offlineOverlay");
   const offline = !navigator.onLine;
+  overlay?.classList.add("hidden");
   if (offline) {
     banner?.classList.remove("hidden");
-    overlay?.classList.remove("hidden");
-    document.body.style.paddingTop = "40px";
+    document.body.style.paddingTop = "42px";
   } else {
     banner?.classList.add("hidden");
-    overlay?.classList.add("hidden");
     document.body.style.paddingTop = "";
   }
 }
@@ -2183,15 +2182,14 @@ function getGoogleMapsKey(): string {
 }
 
 function getGoogleMapId(): string {
-  const custom = String((import.meta as any).env?.VITE_GOOGLE_MAPS_MAP_ID || "").trim();
-  return custom || "DEMO_MAP_ID";
+  return String((import.meta as any).env?.VITE_GOOGLE_MAPS_MAP_ID || "").trim();
 }
 
 function canUseAdvancedMarkers(
   map: google.maps.Map | null | undefined,
   AdvancedMarkerElement?: typeof google.maps.marker.AdvancedMarkerElement
 ): boolean {
-  if (!map || !AdvancedMarkerElement) return false;
+  if (!getGoogleMapId() || !map || !AdvancedMarkerElement) return false;
   try {
     const caps = (map as any).getMapCapabilities?.();
     return caps?.isAdvancedMarkersAvailable === true;
@@ -2308,7 +2306,7 @@ function upsertFlexibleMapPin(opts: {
 async function loadGoogleMapsLibraries(): Promise<{
   Map: typeof google.maps.Map;
   InfoWindow: typeof google.maps.InfoWindow;
-  AdvancedMarkerElement: typeof google.maps.marker.AdvancedMarkerElement;
+  AdvancedMarkerElement?: typeof google.maps.marker.AdvancedMarkerElement;
   LatLngBounds: typeof google.maps.LatLngBounds;
   UnitSystem: typeof google.maps.UnitSystem;
   Place: typeof google.maps.places.Place;
@@ -2322,18 +2320,19 @@ async function loadGoogleMapsLibraries(): Promise<{
   if (!apiKey) {
     throw new Error("Google Maps API key (VITE_GOOGLE_MAPS_API_KEY) is not configured.");
   }
+  const mapId = getGoogleMapId();
   if (!mapsConfigured) {
     setOptions({
       key: apiKey,
       v: "weekly",
       region: "PH",
-      mapIds: [getGoogleMapId()],
+      ...(mapId ? { mapIds: [mapId] } : {}),
     });
     mapsConfigured = true;
   }
   const [mapsLib, markerLib, coreLib, placesLib, routesLib, geometryLib] = await Promise.all([
     importLibrary("maps") as Promise<google.maps.MapsLibrary>,
-    importLibrary("marker") as Promise<google.maps.MarkerLibrary>,
+    mapId ? (importLibrary("marker") as Promise<google.maps.MarkerLibrary>) : Promise.resolve(null),
     importLibrary("core") as Promise<google.maps.CoreLibrary>,
     importLibrary("places") as Promise<google.maps.PlacesLibrary>,
     importLibrary("routes") as Promise<google.maps.RoutesLibrary>,
@@ -2342,7 +2341,7 @@ async function loadGoogleMapsLibraries(): Promise<{
   return {
     Map: mapsLib.Map,
     InfoWindow: mapsLib.InfoWindow,
-    AdvancedMarkerElement: markerLib.AdvancedMarkerElement,
+    AdvancedMarkerElement: markerLib?.AdvancedMarkerElement,
     LatLngBounds: coreLib.LatLngBounds,
     UnitSystem: coreLib.UnitSystem,
     Place: placesLib.Place,
@@ -2762,10 +2761,11 @@ async function ensureLiveMap(): Promise<google.maps.Map | null> {
   const { Map, InfoWindow } = await loadGoogleMapsLibraries();
   const saved = localStorage.getItem("eesi-basemap") || "map";
   const initialType = BASEMAPS[saved] || "roadmap";
+  const mapId = getGoogleMapId();
   liveMapInstance = new Map(el, {
     center: { lat: 12.8797, lng: 121.774 },
     zoom: 6,
-    mapId: getGoogleMapId(),
+    ...(mapId ? { mapId } : {}),
     mapTypeId: initialType,
     mapTypeControl: false,
     streetViewControl: false,
@@ -3179,10 +3179,11 @@ async function ensureSiteMapInstance(containerId: string) {
   const libs = await loadGoogleMapsLibraries();
   if (!siteMapInstance || siteMapContainerEl !== container) {
     siteMapContainerEl = container;
+    const mapId = getGoogleMapId();
     siteMapInstance = new libs.Map(container, {
       center: { lat: 10.3157, lng: 123.8854 },
       zoom: 12,
-      mapId: getGoogleMapId(),
+      ...(mapId ? { mapId } : {}),
       mapTypeId: runtime.siteMapLayer === "satellite" ? "hybrid" : "roadmap",
       mapTypeControl: false,
       streetViewControl: false,
@@ -3282,7 +3283,7 @@ export async function renderClusteredSiteMarkers(opts: {
     bounds.extend(pos);
     if (site.city) cities.add(String(site.city).trim().toLowerCase());
     const isSelected = Boolean(runtime.selectedSiteId && String(site.id) === String(runtime.selectedSiteId));
-    const marker: any = useAdvanced
+    const marker: any = useAdvanced && AdvancedMarkerElement
       ? new AdvancedMarkerElement({
           map: runtime.siteMapClusterEnabled ? undefined : siteMapInstance!,
           position: pos,
@@ -3336,7 +3337,7 @@ export async function renderClusteredSiteMarkers(opts: {
       algorithm: new SuperClusterAlgorithm({ radius: 68, maxZoom: 15 }),
       renderer: {
         render: ({ count, position }) =>
-          useAdvanced
+          useAdvanced && AdvancedMarkerElement
             ? new AdvancedMarkerElement({
                 position,
                 content: buildSiteClusterBadgeElement(count),
@@ -5012,17 +5013,18 @@ export function resetAddSitePinPicker(): void {
 
 async function ensureAddSitePreviewMap(): Promise<{
   map: google.maps.Map;
-  AdvancedMarkerElement: typeof google.maps.marker.AdvancedMarkerElement;
+  AdvancedMarkerElement?: typeof google.maps.marker.AdvancedMarkerElement;
 } | null> {
   const el = $("addSitePinMap");
   if (!el) return null;
   const libs = await loadGoogleMapsLibraries();
   if (!addSiteMapInstance || addSiteMapContainerEl !== el) {
     addSiteMapContainerEl = el;
+    const mapId = getGoogleMapId();
     addSiteMapInstance = new libs.Map(el, {
       center: { lat: 10.3157, lng: 123.8854 },
       zoom: 12,
-      mapId: getGoogleMapId(),
+      ...(mapId ? { mapId } : {}),
       mapTypeControl: false,
       streetViewControl: false,
       fullscreenControl: false,

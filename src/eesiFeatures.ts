@@ -187,10 +187,28 @@ const TRANSIENT_OVERLAY_IDS = [
   "appDrawerOverlay",
 ];
 
-function closeTransientPageOverlays(): void {
-  try { closeSheet(); } catch {}
-  try { closeAppDrawer(); } catch {}
-  TRANSIENT_OVERLAY_IDS.forEach(id => $(id)?.classList.add("hidden"));
+export function closeTransientPageOverlays(): boolean {
+  let closed = false;
+  if (!$("settingsMenu")?.classList.contains("hidden")) {
+    $("settingsMenu")?.classList.add("hidden");
+    closed = true;
+  }
+  if (!$("sheet")?.classList.contains("hidden")) {
+    try { closeSheet(); } catch {}
+    closed = true;
+  }
+  if (!$("appDrawerOverlay")?.classList.contains("hidden")) {
+    try { closeAppDrawer(); } catch {}
+    closed = true;
+  }
+  TRANSIENT_OVERLAY_IDS.forEach(id => {
+    const el = $(id);
+    if (el && !el.classList.contains("hidden")) {
+      el.classList.add("hidden");
+      closed = true;
+    }
+  });
+  return closed;
 }
 
 export function updateAccess(): void {
@@ -219,17 +237,21 @@ export function updateAccess(): void {
   renderPmsChecklist();
 }
 
-export function go(p: string, opts: { skipScrollReset?: boolean } = {}): void {
+export function go(p: string, opts: { skipScrollReset?: boolean; fromPopstate?: boolean } = {}): void {
   if (["members", "pending"].includes(p) && !isManager()) { toast("Admin or Representative access only"); return; }
   if (p === "admin" && !isAdmin()) { toast("Administrator only"); return; }
   if (p === "live-map" && !isManager()) { toast("Admin or Representative access only"); return; }
   const pageEl = $("page-" + p);
   if (!pageEl) { toast("Page not found"); return; }
+  const prevPage = runtime.currentPage;
   closeTransientPageOverlays();
   document.querySelectorAll(".page").forEach(el => el.classList.add("hidden"));
   pageEl.classList.remove("hidden");
   triggerAndroidHapticTap();
   runtime.currentPage = p;
+  if (!opts.fromPopstate && p !== prevPage && typeof history !== "undefined" && history.pushState) {
+    try { history.pushState({ eesiPage: p }, "", window.location.pathname + window.location.search); } catch {}
+  }
   $("settingsMenu")?.classList.add("hidden");
   document.querySelectorAll<HTMLElement>("nav.bottom button").forEach(btn => btn.classList.toggle("active", btn.dataset.page === p));
   renderHome();
@@ -751,24 +773,84 @@ function getLiveDtrTodaySummary(): {
   };
 }
 
+function getCurrentFillDtrDraft(): {
+  workDate: string;
+  halfDate: string;
+  location: string;
+  unitName: string;
+  cleanJob: string;
+  desc: string;
+  timeIn: string;
+  timeOut: string;
+  timeRange: string;
+  approvedBy: string;
+  nightshiftRepair: boolean;
+  otRequested: boolean;
+  approvedDisplay: string;
+  hasDraft: boolean;
+} {
+  const workDate = val("dtrDate").trim();
+  const location = val("dtrLocation").trim();
+  const unitName = val("dtrUnit").trim();
+  const cleanJob = val("dtrJob").trim();
+  const timeIn = val("dtrIn").trim();
+  const timeOut = val("dtrOut").trim();
+  const approvedBy = val("dtrApprovedBy").trim();
+  const nightshiftRepair = Boolean(($("dtrNightshiftOrRepair") as HTMLInputElement | null)?.checked);
+  const otRequested = Boolean(($("dtrOvertimeApproved") as HTMLInputElement | null)?.checked) || nightshiftRepair || Boolean(approvedBy);
+  const halfDate = fmtHalfSheetDate(workDate);
+  const desc = [cleanJob, unitName ? `(${unitName})` : ""].filter(Boolean).join(" ") || unitName || "";
+  const tIn = fmtTime12h(timeIn);
+  const tOut = fmtTime12h(timeOut);
+  const timeRange = (tIn && tOut) ? `${tIn} - ${tOut}` : (tIn || tOut || "—");
+  const isSun = workDate ? isSundayDate(workDate) : false;
+  const bd = timeIn && timeOut
+    ? calculateShiftBreakdown(timeIn, timeOut, null, {
+        workDate,
+        nightshiftRepair: true,
+        otRequested,
+      })
+    : null;
+  const approvedDisplay = approvedBy || (isSun ? "SUNDAY DUTY" : (bd && bd.finalOtMins > 0 ? "EXTEND" : ""));
+  const hasDraft = Boolean(workDate && (cleanJob || timeIn || timeOut || approvedBy || (location && unitName)));
+  return {
+    workDate,
+    halfDate,
+    location,
+    unitName,
+    cleanJob,
+    desc,
+    timeIn,
+    timeOut,
+    timeRange,
+    approvedBy,
+    nightshiftRepair,
+    otRequested,
+    approvedDisplay,
+    hasDraft,
+  };
+}
+
 export function renderDtrLiveStatus(): void {
   const summary = getLiveDtrTodaySummary();
+  const draft = getCurrentFillDtrDraft();
   const formHint = $("dtrFormDurationHint");
   if (formHint) {
-    const inVal = val("dtrIn").trim();
-    const outVal = val("dtrOut").trim();
-    const dateVal = val("dtrDate").trim() || summary.todayStr;
-    const isFormNsRepair = Boolean(($("dtrNightshiftOrRepair") as HTMLInputElement | null)?.checked);
-    const isFormOtRequested = Boolean(($("dtrOvertimeApproved") as HTMLInputElement | null)?.checked) || isFormNsRepair;
+    const inVal = draft.timeIn;
+    const outVal = draft.timeOut;
+    const dateVal = draft.workDate || summary.todayStr;
+    const isFormNsRepair = draft.nightshiftRepair;
+    const isFormOtRequested = draft.otRequested;
     const formRuleOpts = { workDate: dateVal, nightshiftRepair: isFormNsRepair, otRequested: isFormOtRequested };
     const nsTag = isFormNsRepair ? " · 🌙 Nightshift/Repair" : "";
     let hintHtml = "";
     if (inVal && outVal) {
-      const cappedOutVal = capDtrTimeOut(inVal, outVal, formRuleOpts);
-      const outLbl = fmtTime12h(cappedOutVal) || cappedOutVal;
-      const wasCapped = cappedOutVal !== outVal && !!outVal;
-      const bd = calculateShiftBreakdown(inVal, cappedOutVal, null, formRuleOpts);
-      const capNote = wasCapped ? " (7:00 PM max without Nightshift/Repair)" : "";
+      const outLbl = fmtTime12h(outVal) || outVal;
+      const bd = calculateShiftBreakdown(inVal, outVal, null, {
+        workDate: dateVal,
+        nightshiftRepair: true,
+        otRequested: isFormOtRequested,
+      });
       const unrequestedOtNote = bd.excessBeyondNineMins > 0 && !bd.otRequested
         ? ` · Beyond 9h: <b>${esc(formatDtrDuration(bd.excessBeyondNineMins))}</b> <span class="muted">(Check "Requested O.T." to count as O.T.)</span>`
         : "";
@@ -776,12 +858,12 @@ export function renderDtrLiveStatus(): void {
         hintHtml =
           `⏱ [9h Std${nsTag}] Worked: <b>${esc(formatDtrDuration(bd.workedMins))}</b> (${(bd.workedMins / 60).toFixed(2)} hrs)` +
           ` · Lacking: <b>${esc(formatDtrDuration(bd.lackingMins))}</b> · Final O.T.: <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>` +
-          ` · Time Out: <b>${esc(outLbl)}</b>${capNote}`;
+          ` · Time Out: <b>${esc(outLbl)}</b>`;
       } else {
         hintHtml =
           `⏱ [9h Std${nsTag}] Worked: <b>${esc(formatDtrDuration(bd.workedMins))}</b> (${(bd.workedMins / 60).toFixed(2)} hrs)` +
           ` · Reg: <b>${esc(formatDtrDuration(bd.regularMins))}</b> · Final O.T.: <b>${esc(formatDtrDuration(bd.finalOtMins))}</b>${unrequestedOtNote}` +
-          ` · Time Out: <b>${esc(outLbl)}</b>${capNote}`;
+          ` · Time Out: <b>${esc(outLbl)}</b>`;
       }
     } else if (inVal && dateVal === summary.todayStr) {
       const liveMins = calculateDtrMinutes(inVal, null, summary.nowMins, formRuleOpts);
@@ -792,11 +874,40 @@ export function renderDtrLiveStatus(): void {
         ` (${(liveMins / 60).toFixed(2)} hrs) · Reg: ${esc(formatDtrDuration(bd.regularMins))} / 9h 00m, Final O.T.: ${esc(formatDtrDuration(bd.finalOtMins))}` +
         (cappedAt7Pm ? " · <b>Stopped at 7:00 PM Time Out</b>" : "");
     } else {
-      hintHtml = `📅 Standard work day: <b>9 hours</b> (any Time In / Time Out). Work beyond 9 hours counts as O.T. only when <b>Requested O.T.</b> is checked.`;
+      hintHtml = `📅 Standard work day: <b>9 hours</b> (any Time In / Time Out). Whatever you enter here appears identically in Half-Sheet View.`;
     }
     if (formHint.dataset.lastHtml !== hintHtml) {
       formHint.dataset.lastHtml = hintHtml;
       formHint.innerHTML = hintHtml;
+    }
+  }
+
+  const matchBox = $("dtrFillHalfSheetMatch");
+  if (matchBox) {
+    if (!draft.hasDraft) {
+      matchBox.classList.add("hidden");
+      if (matchBox.dataset.lastHtml !== "") {
+        matchBox.dataset.lastHtml = "";
+        matchBox.innerHTML = "";
+      }
+    } else {
+      matchBox.classList.remove("hidden");
+      const previewHtml =
+        `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">` +
+        `<b>📄 Exact Half-Sheet View Match (1:1)</b>` +
+        `<button type="button" class="gray small-btn" style="padding:2px 8px;min-height:24px;font-size:11px;" onclick="dtrTab('preview')">Open Half-Sheet ›</button>` +
+        `</div>` +
+        `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:4px 10px;font-size:11.5px;">` +
+        `<div><span class="muted">DATE:</span> <b>${esc(draft.halfDate || "—")}</b></div>` +
+        `<div><span class="muted">LOCATION:</span> <b>${esc(draft.location || "—")}</b></div>` +
+        `<div><span class="muted">WORK DESC:</span> <b>${esc(draft.desc || "—")}</b></div>` +
+        `<div><span class="muted">TIME START/END:</span> <b>${esc(draft.timeRange)}</b></div>` +
+        `<div><span class="muted">APPROVED BY:</span> <b>${esc(draft.approvedDisplay || "—")}</b></div>` +
+        `</div>`;
+      if (matchBox.dataset.lastHtml !== previewHtml) {
+        matchBox.dataset.lastHtml = previewHtml;
+        matchBox.innerHTML = previewHtml;
+      }
     }
   }
 
@@ -4114,6 +4225,84 @@ export function renderSearchSiteOptions(): void {
   if (filtered.some(s => String(s.id) === cur)) sSel.value = cur;
 }
 
+function parseDtrUnitList(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  String(raw || "")
+    .split(/[,;]+/)
+    .map(s => s.trim())
+    .filter(Boolean)
+    .forEach(item => {
+      const key = item.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(item);
+      }
+    });
+  return out;
+}
+
+function getDtrFilteredUnits(): { matchedSite: any; units: any[] } {
+  const locName = val("dtrLocation").trim().toLowerCase();
+  const matchedSite = state.sites.find(s => String(s.name || "").trim().toLowerCase() === locName);
+  const units = matchedSite ? state.units.filter(u => String(u.site_id) === String(matchedSite.id)) : state.units;
+  return { matchedSite, units };
+}
+
+function closeDtrUnitPanel(): void {
+  const panel = $("dtrUnitPanel");
+  const trigger = $("dtrUnitTrigger");
+  panel?.classList.add("hidden");
+  trigger?.classList.remove("open");
+  trigger?.setAttribute("aria-expanded", "false");
+}
+
+function syncDtrUnitPickerTrigger(): void {
+  const trigger = $("dtrUnitTrigger");
+  if (!trigger) return;
+  const selected = parseDtrUnitList(val("dtrUnit"));
+  if (!selected.length) {
+    trigger.innerHTML =
+      '<span class="dtr-unit-placeholder">General / All Units</span>' +
+      '<span class="dtr-unit-caret">▾</span>';
+    return;
+  }
+  const chipsHtml = selected
+    .map(u => `<span class="dtr-unit-chip">${esc(u)}<span class="dtr-unit-chip-x" role="button" tabindex="0" data-remove-dtr-unit="${esc(u)}" aria-label="Remove ${esc(u)}">×</span></span>`)
+    .join("");
+  const countHtml = selected.length > 1 ? `<span class="dtr-unit-count">${selected.length} units</span>` : "";
+  trigger.innerHTML = chipsHtml + countHtml + '<span class="dtr-unit-caret">▾</span>';
+}
+
+function syncDtrUnitPanelCheckboxes(): void {
+  const panel = $("dtrUnitPanel");
+  if (!panel) return;
+  const selectedSet = new Set(parseDtrUnitList(val("dtrUnit")).map(u => u.toLowerCase()));
+  panel.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-dtr-unit-opt]').forEach(cb => {
+    const on = selectedSet.has(cb.value.toLowerCase());
+    cb.checked = on;
+    cb.closest(".dtr-unit-option")?.classList.toggle("is-checked", on);
+  });
+}
+
+function setDtrSelectedUnits(units: string[], opts: { autoFilled?: boolean; render?: boolean } = {}): void {
+  const hidden = $("dtrUnit") as HTMLInputElement | null;
+  const clean = parseDtrUnitList(units.join(", "));
+  if (hidden) {
+    hidden.value = clean.join(", ");
+    if (opts.autoFilled !== undefined) {
+      if (opts.autoFilled) hidden.dataset.autoFilled = "1";
+      else delete hidden.dataset.autoFilled;
+    }
+  }
+  syncDtrUnitPickerTrigger();
+  syncDtrUnitPanelCheckboxes();
+  if (opts.render !== false) {
+    renderDtrLiveStatus();
+    if (!$("dtrPreview")?.classList.contains("hidden")) buildDtrPaper();
+  }
+}
+
 export function renderDtrSiteOptions(): void {
   const list = $("dtrSiteDatalist");
   if (list) list.innerHTML = state.sites.map(s => '<option value="' + esc(s.name) + '">').join("");
@@ -4121,19 +4310,74 @@ export function renderDtrSiteOptions(): void {
 }
 
 export function renderDtrUnitOptions(): void {
-  const uSel = $("dtrUnit") as HTMLSelectElement | null;
-  const locName = val("dtrLocation").trim().toLowerCase();
+  const hidden = $("dtrUnit") as HTMLInputElement | null;
+  const panel = $("dtrUnitPanel");
+  const { matchedSite, units } = getDtrFilteredUnits();
+  const currentSelected = parseDtrUnitList(hidden?.value || "");
+  const availableLower = new Set(units.map(u => String(u.unit_name || "").trim().toLowerCase()));
+  const kept = currentSelected.filter(name => availableLower.has(name.toLowerCase()) || hidden?.dataset.autoFilled === "1");
+  if (hidden && kept.join(", ") !== currentSelected.join(", ")) {
+    hidden.value = kept.join(", ");
+  }
+
+  if (panel) {
+    const selectedLower = new Set(kept.map(u => u.toLowerCase()));
+    const mergedUnits = [...units];
+    kept.forEach(k => {
+      if (!availableLower.has(k.toLowerCase())) {
+        mergedUnits.push({ unit_name: k, site_id: matchedSite?.id || "" });
+      }
+    });
+    const prevSearch = ($("dtrUnitSearchInput") as HTMLInputElement | null)?.value || "";
+    const searchHtml = mergedUnits.length > 5
+      ? `<input id="dtrUnitSearchInput" class="dtr-unit-search" type="search" placeholder="Filter units…" value="${esc(prevSearch)}">`
+      : "";
+    const listHtml = mergedUnits.length
+      ? mergedUnits.map(u => {
+          const uname = String(u.unit_name || "").trim();
+          const s = !matchedSite ? state.sites.find(x => String(x.id) === String(u.site_id)) : null;
+          const on = selectedLower.has(uname.toLowerCase());
+          const visible = !prevSearch.trim() || uname.toLowerCase().includes(prevSearch.trim().toLowerCase()) || (s?.name || "").toLowerCase().includes(prevSearch.trim().toLowerCase());
+          return (
+            `<label class="dtr-unit-option${on ? " is-checked" : ""}${visible ? "" : " hidden"}">` +
+            `<input type="checkbox" data-dtr-unit-opt="1" value="${esc(uname)}"${on ? " checked" : ""}>` +
+            `<span>${esc(uname)}${s ? ` <small>— ${esc(s.name)}</small>` : ""}</span>` +
+            `</label>`
+          );
+        }).join("")
+      : '<div class="muted" style="padding:8px 6px;font-size:12.5px;">No units listed for this site yet (General / All Units).</div>';
+
+    panel.innerHTML =
+      `<div class="dtr-unit-panel-bar">` +
+        `<span class="muted" style="font-size:11.5px;font-weight:700;">Tap to select 1 or more units</span>` +
+        `<div style="display:flex;gap:5px;">` +
+          (mergedUnits.length ? `<button type="button" class="gray small-btn" data-dtr-unit-all="1">Select All</button>` : "") +
+          `<button type="button" class="gray small-btn" data-dtr-unit-clear="1">Clear</button>` +
+          `<button type="button" class="btn small-btn" data-dtr-unit-done="1">Done</button>` +
+        `</div>` +
+      `</div>` +
+      searchHtml +
+      `<div class="dtr-unit-list">${listHtml}</div>`;
+  }
+  syncDtrUnitPickerTrigger();
+}
+
+function renderEditDtrUnitQuickChips(): void {
+  const box = $("editDtrUnitQuickChips");
+  if (!box) return;
+  const locName = val("editDtrLocation").trim().toLowerCase();
   const matchedSite = state.sites.find(s => String(s.name || "").trim().toLowerCase() === locName);
   const units = matchedSite ? state.units.filter(u => String(u.site_id) === String(matchedSite.id)) : state.units;
-  if (uSel) {
-    const cur = uSel.value;
-    uSel.innerHTML = '<option value="">General / All Units</option>' +
-      units.map(u => {
-        const s = state.sites.find(x => String(x.id) === String(u.site_id));
-        return '<option value="' + esc(u.unit_name) + '">' + esc(u.unit_name) + (!matchedSite && s ? " — " + esc(s.name) : "") + "</option>";
-      }).join("");
-    if (units.some(u => u.unit_name === cur)) uSel.value = cur;
+  if (!units.length) {
+    box.innerHTML = "";
+    return;
   }
+  const selectedLower = new Set(parseDtrUnitList(val("editDtrUnit")).map(u => u.toLowerCase()));
+  box.innerHTML = units.slice(0, 24).map(u => {
+    const uname = String(u.unit_name || "").trim();
+    const active = selectedLower.has(uname.toLowerCase());
+    return `<button type="button" class="chip${active ? " active" : ""}" data-edit-dtr-unit="${esc(uname)}">${active ? "✓ " : "+ "}${esc(uname)}</button>`;
+  }).join("");
 }
 
 export function renderRecPickers(): void {
@@ -4649,7 +4893,7 @@ export function renderDtr(): void {
       if (meta.nightshiftRepair) dayNsRepair = true;
       const rowOtRequested = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
       if (rowOtRequested) dayOtRequested = true;
-      const rowOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair, otRequested: rowOtRequested };
+      const rowOpts = { workDate: d.work_date, nightshiftRepair: true, otRequested: rowOtRequested };
       const isOpenToday =
         String(d.work_date) === todayStr &&
         Boolean(d.time_in) &&
@@ -4659,26 +4903,27 @@ export function renderDtr(): void {
         : calculateDtrMinutes(d.time_in, d.time_out, null, rowOpts);
       const hrs = mins / 60;
       dayTotalMins += mins;
-      const cappedOut = capDtrTimeOut(d.time_in, d.time_out, rowOpts);
-      const entryOtMins = calculateShiftBreakdown(d.time_in, isOpenToday ? null : cappedOut, mins, rowOpts).finalOtMins;
+      const exactOut = isOpenToday ? null : (d.time_out || "");
+      const entryOtMins = calculateShiftBreakdown(d.time_in, exactOut, mins, rowOpts).finalOtMins;
       const canDelete = String(d.user_id) === String(state.userId) || isManager();
+      const sheetDesc = [meta.cleanJob, meta.unitName ? `(${meta.unitName})` : ""].filter(Boolean).join(" ") || meta.unitName || "";
+      const rowApproved = meta.approvedBy || (isSundayDate(d.work_date) ? "SUNDAY DUTY" : (entryOtMins > 0 ? "EXTEND" : (rowOtRequested ? "O.T. Req" : "")));
       const jobText = [
-        meta.unitName ? `[${meta.unitName}]` : "",
-        meta.cleanJob,
+        sheetDesc,
         meta.nightshiftRepair ? "[🌙 Nightshift/Repair]" : "",
-        meta.approvedBy ? `(${meta.approvedBy})` : (rowOtRequested ? "[O.T. Req]" : ""),
+        rowApproved ? `[Approved: ${rowApproved}]` : "",
       ].filter(Boolean).join(" ");
       const timeInDisplay = fmtTime12h(d.time_in) || "—";
       const timeOutDisplay = isOpenToday
         ? '<span class="badge" style="margin-left:0;">⏱ Active</span>'
-        : esc(fmtTime12h(cappedOut) || "—");
+        : esc(fmtTime12h(d.time_out) || "—");
       const hrsDisplay = mins > 0 || isOpenToday
         ? (isOpenToday ? "⏱ " : "") + esc(formatDtrDuration(mins)) +
           ` <span class="muted">(${hrs.toFixed(2)}h)</span>` +
           (entryOtMins > 0 ? ` (+${esc(formatDtrDuration(entryOtMins))} OT)` : "")
         : "0.00";
       bodyHtmlParts.push(
-        "<tr><td>" + esc(fmtTableDate(d.work_date)) + "</td><td>" + esc(employeeDisplayName(d.user_id)) + "</td><td>" +
+        "<tr><td>" + esc(fmtHalfSheetDate(d.work_date)) + "</td><td>" + esc(employeeDisplayName(d.user_id)) + "</td><td>" +
         esc([d.location, jobText].filter(Boolean).join(" · ")) + "</td><td><b>" + esc(timeInDisplay) + "</b></td><td><b>" +
         timeOutDisplay + "</b></td><td>" + hrsDisplay + "</td><td>" +
         (canDelete ? '<button class="gray small-btn" type="button" onclick="openEditDtr(\'' + esc(d.id) + '\')" aria-label="Edit DTR">✏️</button> ' : "") +
@@ -4834,8 +5079,10 @@ function findScheduledWorkForUser(targetDate?: string): { siteName: string; unit
   let unitName = "";
   if (matchedSite) {
     const siteUnits = state.units.filter(u => String(u.site_id) === String(matchedSite.id));
-    const matchedUnit = siteUnits.find(u => titleLower.includes(String(u.unit_name || "").toLowerCase()));
-    if (matchedUnit) unitName = matchedUnit.unit_name;
+    const matchedUnits = siteUnits
+      .filter(u => titleLower.includes(String(u.unit_name || "").toLowerCase()))
+      .map(u => u.unit_name);
+    if (matchedUnits.length) unitName = matchedUnits.join(", ");
     else if (splitParts[1]) unitName = splitParts[1].trim();
   } else if (splitParts[1]) {
     unitName = splitParts[1].trim();
@@ -4878,17 +5125,15 @@ export function autoFillDtrFromSchedule(force = false): void {
   }
 
   renderDtrUnitOptions();
-  const unitEl = $("dtrUnit") as HTMLSelectElement | null;
+  const unitEl = $("dtrUnit") as HTMLInputElement | null;
   if (unitEl) {
-    const canOverwrite = force || !unitEl.value || unitEl.dataset.autoFilled === "1";
+    const canOverwrite = force || !unitEl.value.trim() || unitEl.dataset.autoFilled === "1";
     if (canOverwrite) {
-      const hasOpt = found?.unitName && [...unitEl.options].some(o => o.value === found.unitName);
-      if (hasOpt && found?.unitName) {
-        unitEl.value = found.unitName;
-        unitEl.dataset.autoFilled = "1";
+      const foundUnits = found?.unitName ? parseDtrUnitList(found.unitName) : [];
+      if (foundUnits.length) {
+        setDtrSelectedUnits(foundUnits, { autoFilled: true, render: false });
       } else if (unitEl.dataset.autoFilled === "1") {
-        unitEl.value = "";
-        delete unitEl.dataset.autoFilled;
+        setDtrSelectedUnits([], { autoFilled: false, render: false });
       }
     }
   }
@@ -4927,6 +5172,7 @@ export function autoFillDtrFromSchedule(force = false): void {
 }
 
 export function dtrTab(tab: "fill" | "time_log" | "time_pics" | "preview" | "time_in" | "time_out"): void {
+  closeDtrUnitPanel();
   let normalized: "fill" | "time_log" | "time_pics" | "preview" = "fill";
   if (tab === "time_in" || tab === "time_out") {
     setTimeLogMode(tab);
@@ -4984,14 +5230,19 @@ async function insertDtrEntrySafe(payload: {
   time_out: string | null;
   overtime_approved: boolean;
   nightshift_repair?: boolean;
+  approved_by?: string | null;
 }): Promise<string | null> {
-  const buildRow = (opts: { includeNs: boolean; emptyStrings: boolean; fallbackTimes: boolean }): Record<string, any> => {
+  const buildRow = (opts: { includeNs: boolean; includeAppr: boolean; emptyStrings: boolean; fallbackTimes: boolean }): Record<string, any> => {
     const fallbackTime = payload.time_in || payload.time_out || "00:00";
+    let finalJob = payload.job || "";
+    if (!opts.includeAppr && payload.approved_by && !/\[APPR:/i.test(finalJob)) {
+      finalJob = `${finalJob} [APPR: ${payload.approved_by}]`.trim();
+    }
     const row: Record<string, any> = {
       user_id: payload.user_id,
       work_date: payload.work_date,
       location: opts.emptyStrings ? (payload.location ?? "") : payload.location,
-      job: opts.emptyStrings ? (payload.job ?? "") : payload.job,
+      job: opts.emptyStrings ? finalJob : (finalJob || null),
       time_in: opts.fallbackTimes ? (payload.time_in || fallbackTime) : (opts.emptyStrings ? (payload.time_in ?? "") : payload.time_in),
       time_out: opts.fallbackTimes ? (payload.time_out || fallbackTime) : (opts.emptyStrings ? (payload.time_out ?? "") : payload.time_out),
       overtime_approved: payload.overtime_approved,
@@ -4999,22 +5250,39 @@ async function insertDtrEntrySafe(payload: {
     if (opts.includeNs && !runtime.dtrNightshiftColMissing) {
       row.nightshift_repair = Boolean(payload.nightshift_repair);
     }
+    if (opts.includeAppr && !runtime.dtrApprovedByColMissing && payload.approved_by) {
+      row.approved_by = payload.approved_by;
+    }
     return row;
   };
 
   let includeNs = !runtime.dtrNightshiftColMissing;
+  let includeAppr = !runtime.dtrApprovedByColMissing;
   let attempt = await runtime.client
     .from("dtr_entries")
-    .insert(buildRow({ includeNs, emptyStrings: false, fallbackTimes: false }))
+    .insert(buildRow({ includeNs, includeAppr, emptyStrings: false, fallbackTimes: false }))
     .select("id")
     .maybeSingle();
 
-  if (attempt.error && includeNs && /nightshift_repair|42703|PGRST204|schema cache/i.test(String(attempt.error.message || ""))) {
-    runtime.dtrNightshiftColMissing = true;
-    includeNs = false;
+  if (attempt.error && /nightshift_repair|approved_by|42703|PGRST204|schema cache/i.test(String(attempt.error.message || ""))) {
+    const msg = String(attempt.error.message || "");
+    if (/nightshift_repair/i.test(msg)) {
+      runtime.dtrNightshiftColMissing = true;
+      includeNs = false;
+    }
+    if (/approved_by/i.test(msg)) {
+      runtime.dtrApprovedByColMissing = true;
+      includeAppr = false;
+    }
+    if (!/nightshift_repair|approved_by/i.test(msg)) {
+      runtime.dtrNightshiftColMissing = true;
+      runtime.dtrApprovedByColMissing = true;
+      includeNs = false;
+      includeAppr = false;
+    }
     attempt = await runtime.client
       .from("dtr_entries")
-      .insert(buildRow({ includeNs: false, emptyStrings: false, fallbackTimes: false }))
+      .insert(buildRow({ includeNs, includeAppr, emptyStrings: false, fallbackTimes: false }))
       .select("id")
       .maybeSingle();
   }
@@ -5030,7 +5298,7 @@ async function insertDtrEntrySafe(payload: {
   // Retry with empty strings for legacy TEXT NOT NULL columns
   const emptyStringAttempt = await runtime.client
     .from("dtr_entries")
-    .insert(buildRow({ includeNs, emptyStrings: true, fallbackTimes: false }))
+    .insert(buildRow({ includeNs, includeAppr, emptyStrings: true, fallbackTimes: false }))
     .select("id")
     .maybeSingle();
   if (!emptyStringAttempt.error) {
@@ -5045,7 +5313,7 @@ async function insertDtrEntrySafe(payload: {
   // Last-resort fallback if an older DB column used TIME NOT NULL
   const timeFallbackAttempt = await runtime.client
     .from("dtr_entries")
-    .insert(buildRow({ includeNs, emptyStrings: true, fallbackTimes: true }))
+    .insert(buildRow({ includeNs, includeAppr, emptyStrings: true, fallbackTimes: true }))
     .select("id")
     .maybeSingle();
   if (timeFallbackAttempt.error) throw timeFallbackAttempt.error;
@@ -5053,18 +5321,18 @@ async function insertDtrEntrySafe(payload: {
 }
 
 export async function addDtr(): Promise<void> {
-  const date = val("dtrDate");
+  const date = val("dtrDate").trim();
   if (!date) { toast("Choose a date"); return; }
   const unitName = val("dtrUnit").trim();
   const jobRaw = val("dtrJob").trim();
+  const approvedBy = val("dtrApprovedBy").trim();
   const nsBox = $("dtrNightshiftOrRepair") as HTMLInputElement | null;
   const otBox = $("dtrOvertimeApproved") as HTMLInputElement | null;
   const nightshiftRepair = Boolean(nsBox?.checked);
-  const overtimeApproved = Boolean(otBox?.checked || nightshiftRepair);
-  const jobFull = buildDtrJobWithApproval(unitName, jobRaw, "", false, nightshiftRepair);
-  const rawTimeIn = val("dtrIn") || null;
-  const rawTimeOut = val("dtrOut") || null;
-  const cappedTimeOut = rawTimeOut ? capDtrTimeOut(rawTimeIn, rawTimeOut, { workDate: date, nightshiftRepair }) : null;
+  const overtimeApproved = Boolean(otBox?.checked || nightshiftRepair || approvedBy);
+  const jobFull = buildDtrJobWithApproval(unitName, jobRaw, approvedBy, runtime.dtrApprovedByColMissing, nightshiftRepair);
+  const rawTimeIn = val("dtrIn").trim() || null;
+  const rawTimeOut = val("dtrOut").trim() || null;
   try {
     await insertDtrEntrySafe({
       user_id: state.userId,
@@ -5072,9 +5340,10 @@ export async function addDtr(): Promise<void> {
       location: val("dtrLocation").trim() || null,
       job: jobFull || null,
       time_in: rawTimeIn,
-      time_out: cappedTimeOut,
+      time_out: rawTimeOut,
       overtime_approved: overtimeApproved,
       nightshift_repair: nightshiftRepair,
+      approved_by: approvedBy || null,
     });
   } catch (err: any) {
     toast("Could not add: " + (err?.message || err));
@@ -5088,28 +5357,31 @@ export async function addDtr(): Promise<void> {
   setVal("dtrJob", "");
   setVal("dtrIn", "");
   setVal("dtrOut", "");
+  setVal("dtrApprovedBy", "");
   if (nsBox) nsBox.checked = false;
   if (otBox) otBox.checked = false;
   suppressNotifications();
   await loadDtrs();
   renderHomeDtrStatus();
   renderDtrLiveStatus();
-  toast("Entry added");
+  buildDtrPaper();
+  toast("Entry added & synced to Half-Sheet");
 }
 
 export function clearDtrForm(): void {
+  closeDtrUnitPanel();
   const locEl = $("dtrLocation") as HTMLInputElement | null;
-  const unitEl = $("dtrUnit") as HTMLSelectElement | null;
   const jobEl = $("dtrJob") as HTMLInputElement | null;
   if (locEl) delete locEl.dataset.autoFilled;
-  if (unitEl) delete unitEl.dataset.autoFilled;
   if (jobEl) delete jobEl.dataset.autoFilled;
-  ["dtrDate", "dtrLocation", "dtrUnit", "dtrJob", "dtrIn", "dtrOut"].forEach(id => setVal(id, ""));
+  ["dtrDate", "dtrLocation", "dtrJob", "dtrIn", "dtrOut", "dtrApprovedBy"].forEach(id => setVal(id, ""));
+  setDtrSelectedUnits([], { autoFilled: false, render: false });
   const nsEl = $("dtrNightshiftOrRepair") as HTMLInputElement | null;
   if (nsEl) nsEl.checked = false;
   const otEl = $("dtrOvertimeApproved") as HTMLInputElement | null;
   if (otEl) otEl.checked = false;
   renderDtrLiveStatus();
+  if (!$("dtrPreview")?.classList.contains("hidden")) buildDtrPaper();
 }
 
 export function setTimeLogMode(mode: "time_in" | "time_out", isManual = true): void {
@@ -5181,11 +5453,21 @@ export function renderTimeLog(): void {
         m.unit ? "🛗 " + m.unit : "",
       ].filter(Boolean);
       const safeImg = m.localPreviewUrl ? String(m.localPreviewUrl) : safeUrl(m.image_url);
+      const canRescan = Boolean(
+        !m.isOptimistic &&
+        safeImg &&
+        canDelete &&
+        (!m.time_24 || !m.dtr_entry_id) &&
+        !String(m.id || "").startsWith("temp-")
+      );
       return '<div class="msgr-row ' + (mine ? "mine" : "") + '" style="margin-bottom:10px;">' +
         '<div class="msgr-bub" style="max-width:92%;">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">' +
         '<span style="font-weight:700;font-size:12px;">' + esc(who) + "</span>" +
+        '<div style="display:flex;gap:6px;align-items:center;">' +
+        (canRescan ? '<button class="gray small-btn" type="button" onclick="rescanTimeLogPhoto(\'' + esc(m.id) + '\')">🔄 Re-scan AI</button>' : "") +
         (canDelete && !m.isOptimistic ? '<button class="red small-btn" type="button" onclick="deleteTimeLog(\'' + esc(m.id) + '\')">🗑 Delete</button>' : "") +
+        "</div>" +
         "</div>" +
         (safeImg ? '<img class="chat-img" loading="lazy" decoding="async" style="margin-top:0;margin-bottom:6px;max-height:220px;object-fit:cover;cursor:pointer;" src="' + esc(safeImg) + '" alt="' + esc(modeLabel) + ' photo"' + (!m.isOptimistic ? ' data-preview-url="' + esc(safeImg) + '" data-preview-label="' + esc(who + " — " + modeLabel) + '"' + (canDelete ? ' data-preview-delete-id="' + esc(m.id) + '"' : "") : "") + ">" : "") +
         (m.note ? '<div style="white-space:pre-wrap;margin-bottom:4px;">' + esc(m.note) + "</div>" : "") +
@@ -5734,7 +6016,7 @@ async function writeAnalyzedTimeToDtr(
   setVal("dtrDate", workDate);
   if (location && location !== "Field Site") setVal("dtrLocation", location);
   renderDtrUnitOptions();
-  if (unit) setVal("dtrUnit", unit);
+  if (unit) setDtrSelectedUnits(parseDtrUnitList(unit), { autoFilled: false, render: false });
   if (scheduledJob) setVal("dtrJob", scheduledJob);
   if (savedTimeIn) setVal("dtrIn", savedTimeIn);
   if (savedTimeOut) setVal("dtrOut", savedTimeOut);
@@ -5746,6 +6028,276 @@ async function writeAnalyzedTimeToDtr(
   buildDtrPaper();
 
   return { dtrEntryId, savedTimeIn, savedTimeOut, keptLockedTimeOut };
+}
+
+function isTransientVisionErrorMessage(msg: string, httpStatus = 0, retryableFlag?: boolean): boolean {
+  if (retryableFlag === false) return false;
+  if (retryableFlag === true) return true;
+  if (httpStatus === 422 || httpStatus === 429 || httpStatus === 502 || httpStatus === 503 || httpStatus === 504) {
+    return true;
+  }
+  return /temporarily busy|rate limit|request limit|timed out|high demand|overloaded|503|429|Failed to fetch|network/i.test(
+    String(msg || "")
+  );
+}
+
+async function analyzeTimePhotoPayload(
+  imageDataUrl: string,
+  mimeType: string,
+  mode: "time_in" | "time_out",
+  expectedDate: string,
+  userName: string,
+  selectedSite: string,
+  selectedUnit: string,
+  onRetryStatus?: (msg: string) => void
+): Promise<Record<string, any>> {
+  const payloadJson = JSON.stringify({
+    imageDataUrl,
+    mimeType,
+    mode,
+    expectedDate,
+    userName,
+    selectedSite,
+    selectedUnit,
+  });
+
+  const endpoints = ["/api/analyze-time-photo", "/.netlify/functions/analyze-time-photo"];
+  const maxRounds = 3;
+  let lastErrorMessage = "";
+  let lastHttpStatus = 0;
+  let lastRetryable: boolean | undefined = undefined;
+  let gotHtmlFallback = false;
+
+  for (let round = 1; round <= maxRounds; round++) {
+    let shouldRetryRound = false;
+
+    for (const endpoint of endpoints) {
+      try {
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: payloadJson,
+        });
+        const rawText = await resp.text();
+        const trimmed = rawText.trim();
+        const looksLikeHtml = trimmed.startsWith("<") || /<!doctype/i.test(trimmed);
+        let parsed: Record<string, any> | null = null;
+        if (!looksLikeHtml && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
+          try {
+            parsed = JSON.parse(trimmed);
+          } catch {
+            parsed = null;
+          }
+        }
+
+        if (parsed && resp.ok && !parsed.error) {
+          return parsed;
+        }
+
+        if (looksLikeHtml || resp.status === 404 || resp.status === 405) {
+          if (looksLikeHtml) gotHtmlFallback = true;
+          lastErrorMessage = parsed?.error || `Endpoint ${endpoint} unavailable (HTTP ${resp.status}).`;
+          lastHttpStatus = resp.status;
+          continue;
+        }
+
+        lastHttpStatus = Number(parsed?.upstreamStatus || resp.status || 0);
+        lastRetryable = typeof parsed?.retryable === "boolean" ? parsed.retryable : undefined;
+        lastErrorMessage = parsed?.error || `Photo analysis failed (HTTP ${resp.status}).`;
+
+        if (isTransientVisionErrorMessage(lastErrorMessage, resp.status, lastRetryable)) {
+          shouldRetryRound = true;
+          break;
+        }
+        throw new Error(lastErrorMessage);
+      } catch (fetchErr: any) {
+        const errMsg = fetchErr?.message || "Network error during AI photo scan";
+        if (errMsg === lastErrorMessage && !isTransientVisionErrorMessage(errMsg, lastHttpStatus, lastRetryable)) {
+          throw fetchErr;
+        }
+        lastErrorMessage = errMsg;
+        if (isTransientVisionErrorMessage(errMsg)) {
+          shouldRetryRound = true;
+          break;
+        }
+        throw fetchErr;
+      }
+    }
+
+    if (shouldRetryRound && round < maxRounds) {
+      const waitMs = round === 1 ? 1600 : 3200;
+      onRetryStatus?.(`⏳ AI vision busy — auto-retrying (${round + 1}/${maxRounds})…`);
+      await new Promise(resolve => setTimeout(resolve, waitMs));
+      continue;
+    }
+    break;
+  }
+
+  if (gotHtmlFallback && !lastErrorMessage) {
+    throw new Error(
+      "Time-photo AI endpoint returned an HTML page instead of JSON. Ensure the Express server (`npm start`) or Netlify Functions with GEMINI_API_KEY are active."
+    );
+  }
+  const finalErr: any = new Error(lastErrorMessage || "Photo analysis failed");
+  finalErr.retryable = isTransientVisionErrorMessage(lastErrorMessage, lastHttpStatus, lastRetryable);
+  throw finalErr;
+}
+
+async function imageUrlToDataUrl(url: string): Promise<{ dataUrl: string; mimeType: string }> {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error("Could not load saved photo for re-scan.");
+  const blob = await resp.blob();
+  const file = new File([blob], "rescan.jpg", { type: blob.type || "image/jpeg" });
+  const dataUrl = await compressImageToDataUrl(file, 960, 960, 0.82);
+  if (!dataUrl || !dataUrl.startsWith("data:image/")) {
+    throw new Error("Could not decode saved photo data.");
+  }
+  const mimeMatch = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
+  return {
+    dataUrl,
+    mimeType: mimeMatch ? mimeMatch[1].toLowerCase() : "image/jpeg",
+  };
+}
+
+export async function rescanTimeLogPhoto(id: string): Promise<void> {
+  if (!checkNetwork()) return;
+  const log = (state.dtrTimeLogs || []).find((r: any) => String(r.id) === String(id));
+  if (!log || !log.image_url) {
+    toast("No photo available to re-scan.");
+    return;
+  }
+  const statusEl = $("timeLogStatus");
+  if (statusEl) statusEl.textContent = "🔄 Re-scanning uploaded photo with AI vision…";
+  toast("🔄 Re-scanning photo with AI vision…");
+
+  try {
+    const mode: "time_in" | "time_out" = log.mode === "time_out" ? "time_out" : "time_in";
+    const modeLabel = mode === "time_out" ? "Time Out" : "Time In";
+    const senderName = String(log.sender_name || state.profile?.full_name || "Technician");
+    const expectedDate = String(log.work_date || localDateKey(new Date())).slice(0, 10);
+    const { dataUrl, mimeType } = await imageUrlToDataUrl(String(log.image_url));
+    const data = await analyzeTimePhotoPayload(
+      dataUrl,
+      mimeType,
+      mode,
+      expectedDate,
+      senderName,
+      String(log.location || ""),
+      String(log.unit || ""),
+      msg => {
+        if (statusEl) statusEl.textContent = msg;
+      }
+    );
+
+    const time24 = String(data.time24 || "").trim();
+    const time12 = String(data.time12 || "").trim();
+    const workDate = String(data.dateIso || "").trim() || expectedDate;
+    const detectedLoc = String(log.location || "").trim() || String(data.locationText || "").trim() || "Field Site";
+    const summary = String(data.summary || "").trim();
+
+    if (!data.hasVisibleTime || !/^\d{2}:\d{2}$/.test(time24)) {
+      const nextSummary = "⚠️ No clear timestamp visible on photo (" + (summary || "unreadable clock/watermark") + ")";
+      let dbUpdated = false;
+      if (!String(log.id).startsWith("notice:") && !runtime.dtrTimeLogsTableMissing) {
+        const { data: updRows, error: updErr } = await runtime.client
+          .from("dtr_time_logs")
+          .update({ ai_summary: nextSummary })
+          .eq("id", log.id)
+          .select("id");
+        dbUpdated = !updErr && Boolean(updRows && updRows.length);
+      }
+      if (dbUpdated) {
+        await loadTimeLogs();
+      } else {
+        log.ai_summary = nextSummary;
+        renderTimeLog();
+      }
+      if (statusEl) statusEl.textContent = "Re-scan complete: no clear timestamp found in photo.";
+      toast("No clear timestamp found in photo.");
+      return;
+    }
+
+    const slotResult = await writeAnalyzedTimeToDtr(
+      mode,
+      workDate,
+      time24,
+      detectedLoc,
+      String(log.unit || ""),
+      summary,
+      false,
+      false
+    );
+    const in12 = slotResult.savedTimeIn ? (fmtTime12h(slotResult.savedTimeIn) || slotResult.savedTimeIn) : "—";
+    const out12 = slotResult.savedTimeOut ? (fmtTime12h(slotResult.savedTimeOut) || slotResult.savedTimeOut) : "—";
+    const slotText = `Time In: ${in12} | Time Out: ${out12}`;
+    const aiReadingMsg = `Done reading! AI verified ${modeLabel}: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) and updated DTR (${slotText}).${summary ? " " + summary : ""}`;
+
+    let dbUpdated = false;
+    if (String(log.id).startsWith("notice:") && log.app_notification_id) {
+      const updatedMeta: TimeLogNoticeMeta = {
+        user_id: log.user_id || state.userId,
+        sender_name: senderName,
+        mode,
+        work_date: workDate,
+        time_24: time24,
+        time_12: time12 || fmtTime12h(time24) || time24,
+        location: detectedLoc || null,
+        unit: log.unit || null,
+        note: log.note || null,
+        ai_summary: aiReadingMsg,
+        image_url: log.image_url,
+        dtr_entry_id: slotResult.dtrEntryId,
+      };
+      const { error: noticeUpdErr } = await runtime.client
+        .from("app_notifications")
+        .update({
+          body: buildTimeLogAppNoticeBody(
+            `AI Reading: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) · Site: ${detectedLoc}`,
+            updatedMeta
+          ),
+        })
+        .eq("id", log.app_notification_id);
+      dbUpdated = !noticeUpdErr;
+    } else if (!runtime.dtrTimeLogsTableMissing) {
+      const { data: updRows, error: updErr } = await runtime.client
+        .from("dtr_time_logs")
+        .update({
+          work_date: workDate,
+          time_24: time24,
+          time_12: time12 || fmtTime12h(time24) || time24,
+          location: detectedLoc || null,
+          ai_summary: aiReadingMsg,
+          dtr_entry_id: slotResult.dtrEntryId,
+        })
+        .eq("id", log.id)
+        .select("id");
+      dbUpdated = !updErr && Boolean(updRows && updRows.length);
+    }
+
+    suppressNotifications();
+    if (dbUpdated) {
+      await Promise.all([loadAppNotifications(), loadTimeLogs()]);
+    } else {
+      log.work_date = workDate;
+      log.time_24 = time24;
+      log.time_12 = time12 || fmtTime12h(time24) || time24;
+      log.location = detectedLoc || null;
+      log.ai_summary = aiReadingMsg;
+      log.dtr_entry_id = slotResult.dtrEntryId;
+      renderTimeLog();
+      renderTimePicsGallery();
+      renderHomeShareFeed();
+    }
+    renderDtrLiveStatus();
+    if (statusEl) {
+      statusEl.textContent = `✅ Re-scan complete! Filled ${modeLabel} (${time12 || fmtTime12h(time24) || time24}) · ${slotText}`;
+    }
+    toast(`✅ Re-scanned & saved ${modeLabel} (${time12 || fmtTime12h(time24) || time24})!`);
+  } catch (err: any) {
+    const msg = err?.message || "Could not re-scan photo";
+    if (statusEl) statusEl.textContent = "Re-scan failed: " + msg;
+    toast("Re-scan failed: " + msg);
+  }
 }
 
 export async function submitTimeLogPhoto(file: File): Promise<void> {
@@ -5790,6 +6342,7 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
 
   const removeTempEntry = () => {
     state.dtrTimeLogs = (state.dtrTimeLogs || []).filter((l: any) => String(l.id) !== tempId);
+    try { URL.revokeObjectURL(tempBlobUrl); } catch {}
   };
 
   try {
@@ -5810,74 +6363,75 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
     })();
 
     const aiAnalyzeTask = (async () => {
-      const imageDataUrl = await compressImageToDataUrl(file, 1024, 1024, 0.8);
+      const imageDataUrl = await compressImageToDataUrl(file, 960, 960, 0.82);
       if (!imageDataUrl || !imageDataUrl.startsWith("data:image/")) {
         throw new Error("Could not read selected image data.");
       }
       const mimeMatch = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
       const mimeType = mimeMatch ? mimeMatch[1].toLowerCase() : (file.type || "image/jpeg");
-
-      const payloadJson = JSON.stringify({
-        imageBase64: imageDataUrl,
+      return analyzeTimePhotoPayload(
         imageDataUrl,
         mimeType,
         mode,
-        expectedDate: localDateKey(new Date()),
-        userName: senderName,
+        localDateKey(new Date()),
+        senderName,
         selectedSite,
         selectedUnit,
-      });
-
-      const endpoints = ["/api/analyze-time-photo", "/.netlify/functions/analyze-time-photo"];
-      let parsedData: Record<string, any> | null = null;
-      let lastErrorMessage = "";
-      let gotHtmlFallback = false;
-
-      for (const endpoint of endpoints) {
-        const resp = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: payloadJson,
-        });
-        const rawText = await resp.text();
-        const trimmed = rawText.trim();
-        const looksLikeHtml = trimmed.startsWith("<") || /<!doctype/i.test(trimmed);
-        let parsed: Record<string, any> | null = null;
-        if (!looksLikeHtml && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
-          try {
-            parsed = JSON.parse(trimmed);
-          } catch {
-            parsed = null;
-          }
+        msg => {
+          if (statusEl) statusEl.textContent = msg;
         }
-
-        if (parsed && resp.ok && !parsed.error) {
-          parsedData = parsed;
-          break;
-        }
-
-        if (looksLikeHtml || resp.status === 404 || resp.status === 405) {
-          if (looksLikeHtml) gotHtmlFallback = true;
-          lastErrorMessage = parsed?.error || `Endpoint ${endpoint} unavailable (HTTP ${resp.status}).`;
-          continue;
-        }
-
-        throw new Error(parsed?.error || `Photo analysis failed (HTTP ${resp.status}).`);
-      }
-
-      if (!parsedData) {
-        if (gotHtmlFallback) {
-          throw new Error(
-            "Time-photo AI endpoint returned an HTML page instead of JSON. Ensure the Express server (`npm start`) or Netlify Functions with GEMINI_API_KEY are active."
-          );
-        }
-        throw new Error(lastErrorMessage || "Photo analysis failed");
-      }
-      return parsedData;
+      );
     })();
 
-    const [publicImageUrl, data] = await Promise.all([uploadStorageTask, aiAnalyzeTask]);
+    const [uploadSettled, aiSettled] = await Promise.allSettled([uploadStorageTask, aiAnalyzeTask]);
+    if (uploadSettled.status !== "fulfilled") {
+      throw uploadSettled.reason;
+    }
+    const publicImageUrl = uploadSettled.value;
 
+    if (aiSettled.status !== "fulfilled") {
+      const aiErr: any = aiSettled.reason;
+      const aiMsg = aiErr?.message || "AI vision service is temporarily busy.";
+      const isTransient = Boolean(aiErr?.retryable) || isTransientVisionErrorMessage(aiMsg);
+      if (!isTransient) {
+        throw aiErr;
+      }
+
+      const fallbackDate = localDateKey(new Date());
+      const fallbackLoc = selectedSite || "Field Site";
+      await insertTimeLogEntry(
+        {
+          user_id: state.userId,
+          sender_name: senderName,
+          mode,
+          work_date: fallbackDate,
+          location: fallbackLoc || null,
+          unit: selectedUnit || null,
+          note: userNote || `Uploaded ${modeLabel} photo`,
+          ai_summary: `⏳ AI vision temporarily busy (${aiMsg}) — tap Re-scan AI to auto-fill DTR.`,
+          image_url: publicImageUrl,
+        },
+        `${modeIcon} ${modeLabel} — ${senderName}`,
+        `Uploaded ${modeLabel} photo at ${fallbackLoc} (AI timestamp scan queued — tap Re-scan AI).`
+      );
+      const nextMode: "time_in" | "time_out" = mode === "time_in" ? "time_out" : "time_in";
+      const nextLabel = nextMode === "time_out" ? "Time Out" : "Time In";
+      if (tmCfg.autoFlipMode) {
+        runtime.timeLogModeManual = false;
+        setTimeLogMode(nextMode, false);
+        try { if (state.userId) localStorage.setItem("eesi-next-timelog-mode:" + state.userId, nextMode); } catch {}
+      }
+      suppressNotifications();
+      removeTempEntry();
+      await Promise.all([loadAppNotifications(), loadTimeLogs()]);
+      if (statusEl) {
+        statusEl.textContent = `📸 Photo saved to feed! AI vision was busy — tap "🔄 Re-scan AI" on the card when ready.`;
+      }
+      toast("Photo saved! Tap 🔄 Re-scan AI on the entry to fill DTR.");
+      return;
+    }
+
+    const data = aiSettled.value;
     const time24 = String(data.time24 || "").trim();
     const time12 = String(data.time12 || "").trim();
     const workDate = String(data.dateIso || "").trim() || localDateKey(new Date());
@@ -6075,6 +6629,7 @@ export function openEditDtr(id: string): void {
   setVal("editDtrDate", String(row.work_date || ""));
   setVal("editDtrLocation", String(row.location || ""));
   setVal("editDtrUnit", meta.unitName || "");
+  renderEditDtrUnitQuickChips();
   setVal("editDtrJob", meta.cleanJob || "");
   setVal("editDtrIn", String(row.time_in || ""));
   setVal("editDtrOut", String(row.time_out || ""));
@@ -6102,7 +6657,7 @@ export async function saveEditedDtr(): Promise<void> {
   const cleanJob = val("editDtrJob").trim();
   const timeIn = val("editDtrIn").trim();
   const nightshiftRepair = Boolean(($("editDtrNightshiftOrRepair") as HTMLInputElement | null)?.checked);
-  const timeOut = capDtrTimeOut(timeIn, val("editDtrOut").trim(), { workDate, nightshiftRepair });
+  const timeOut = val("editDtrOut").trim();
   const approvedBy = val("editDtrApprovedBy").trim();
   const overtimeApproved = Boolean(
     ($("editDtrOvertimeApproved") as HTMLInputElement | null)?.checked ||
@@ -6183,36 +6738,36 @@ function buildDtrPaper(): void {
   rows.forEach(d => {
     const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
     const dayKey = `${String(d.work_date || "")}::${String(d.user_id || "")}`;
-    const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair };
+    const ruleOpts = { workDate: d.work_date, nightshiftRepair: true };
     const mins = calculateDtrMinutes(d.time_in, d.time_out, null, ruleOpts);
-    const capped = capDtrTimeOut(d.time_in, d.time_out, ruleOpts);
+    const outTime = String(d.time_out || "").trim();
     const rowOtReq = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
     const cur = dayMetaMap.get(dayKey) || { firstIn: null, lastOut: null, mins: 0, nsRepair: false, otRequested: false };
     if (!cur.firstIn && d.time_in) cur.firstIn = d.time_in;
-    if (capped && capped !== d.time_in) cur.lastOut = capped;
+    if (outTime && outTime !== d.time_in) cur.lastOut = outTime;
     cur.mins += mins;
     if (meta.nightshiftRepair) cur.nsRepair = true;
     if (rowOtReq) cur.otRequested = true;
     dayMetaMap.set(dayKey, cur);
   });
 
-  const body = rows.map(d => {
+  const savedBody = rows.map(d => {
     const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
     const isSunday = isSundayDate(d.work_date);
     const rowOtReq = Boolean(d.overtime_approved || meta.nightshiftRepair || meta.approvedBy);
-    const ruleOpts = { workDate: d.work_date, nightshiftRepair: meta.nightshiftRepair, otRequested: rowOtReq };
+    const ruleOpts = { workDate: d.work_date, nightshiftRepair: true, otRequested: rowOtReq };
     const dayKey = `${String(d.work_date || "")}::${String(d.user_id || "")}`;
     const dayInfo = dayMetaMap.get(dayKey);
     const dayBd = dayInfo
       ? calculateShiftBreakdown(dayInfo.firstIn, dayInfo.lastOut, dayInfo.mins, {
           workDate: d.work_date,
-          nightshiftRepair: dayInfo.nsRepair,
+          nightshiftRepair: true,
           otRequested: dayInfo.otRequested,
         })
       : null;
     const hasDailyOt = Boolean(dayBd && dayBd.finalOtMins > 0);
     const tIn = fmtTime12h(d.time_in);
-    const tOut = fmtTime12h(capDtrTimeOut(d.time_in, d.time_out, ruleOpts));
+    const tOut = fmtTime12h(d.time_out);
     const timeRange = (tIn && tOut) ? `${tIn} - ${tOut}` : (tIn || tOut || "—");
     const desc = [meta.cleanJob, meta.unitName ? `(${meta.unitName})` : ""].filter(Boolean).join(" ") || meta.unitName || "";
     const approvedTxt = meta.approvedBy ||
@@ -6223,7 +6778,40 @@ function buildDtrPaper(): void {
       '<td class="dp-desc-cell">' + esc(desc) + "</td>" +
       '<td class="dp-time-cell">' + esc(timeRange) + "</td>" +
       "<td>" + esc(approvedTxt) + "</td></tr>";
-  }).join("") || '<tr><td colspan="5" class="dp-empty">No entries for this cutoff period. Tap Fill DTR to add logs.</td></tr>';
+  }).join("");
+
+  const draft = getCurrentFillDtrDraft();
+  const activeKey = getActiveDtrCutoffKey();
+  const draftMatchesCutoff =
+    draft.hasDraft &&
+    (activeKey === "all" || getDtrCutoffForDate(draft.workDate).key === activeKey);
+  const showDraftRow = isOwn && draft.hasDraft && draftMatchesCutoff;
+  const draftRowHtml = showDraftRow
+    ? '<tr class="clickable dp-draft-row" onclick="dtrTab(\'fill\')" title="Live unsaved Fill DTR input — tap to edit or save">' +
+      "<td>" + esc(draft.halfDate) + "</td>" +
+      "<td>" + esc(draft.location) + "</td>" +
+      '<td class="dp-desc-cell">' + esc(draft.desc) + ' <small style="opacity:.75;">(Draft)</small></td>' +
+      '<td class="dp-time-cell">' + esc(draft.timeRange) + "</td>" +
+      "<td>" + esc(draft.approvedDisplay) + "</td></tr>"
+    : "";
+
+  const draftSyncBar = $("dtrDraftSyncBar");
+  if (draftSyncBar) {
+    if (isOwn && draft.hasDraft) {
+      draftSyncBar.classList.remove("hidden");
+      draftSyncBar.innerHTML =
+        `<div style="font-size:12.5px;"><b>📝 Unsaved Fill DTR input synced:</b> ${esc(draft.halfDate)} · ${esc(draft.location || "No site")} · ${esc(draft.timeRange)}${!draftMatchesCutoff ? " (different cutoff date)" : ""}</div>` +
+        `<div style="display:flex;gap:6px;flex-wrap:wrap;">` +
+        `<button type="button" class="btn small-btn" onclick="addDtr()">💾 Save to Half-Sheet</button>` +
+        `<button type="button" class="gray small-btn" onclick="dtrTab('fill')">✏️ Edit Fill DTR</button>` +
+        `</div>`;
+    } else {
+      draftSyncBar.classList.add("hidden");
+      draftSyncBar.innerHTML = "";
+    }
+  }
+
+  const body = (savedBody + draftRowHtml) || '<tr><td colspan="5" class="dp-empty">No entries for this cutoff period. Tap Fill DTR to add logs.</td></tr>';
   const paper = $("dtrPaper");
   if (paper) {
     paper.innerHTML =
@@ -8103,6 +8691,7 @@ export async function downloadDtr(): Promise<void> {
     clone.style.margin = "0";
     clone.style.boxShadow = "none";
     clone.innerHTML = paper.innerHTML;
+    clone.querySelectorAll(".dp-draft-row").forEach(el => el.remove());
     sandbox.appendChild(clone);
     document.body.appendChild(sandbox);
 
@@ -11104,18 +11693,29 @@ export function initFeatureWiring(): void {
   $("dtrDate")?.addEventListener("change", () => {
     autoFillDtrFromSchedule(false);
     renderDtrLiveStatus();
+    if (!$("dtrPreview")?.classList.contains("hidden")) buildDtrPaper();
   });
-  ["dtrIn", "dtrOut"].forEach(id => {
-    $(id)?.addEventListener("input", renderDtrLiveStatus);
-    $(id)?.addEventListener("change", renderDtrLiveStatus);
+  ["dtrIn", "dtrOut", "dtrApprovedBy"].forEach(id => {
+    $(id)?.addEventListener("input", () => {
+      renderDtrLiveStatus();
+      if (!$("dtrPreview")?.classList.contains("hidden")) buildDtrPaper();
+    });
+    $(id)?.addEventListener("change", () => {
+      renderDtrLiveStatus();
+      if (!$("dtrPreview")?.classList.contains("hidden")) buildDtrPaper();
+    });
   });
   $("dtrNightshiftOrRepair")?.addEventListener("change", () => {
     const nsChecked = Boolean(($("dtrNightshiftOrRepair") as HTMLInputElement | null)?.checked);
     const otEl = $("dtrOvertimeApproved") as HTMLInputElement | null;
     if (nsChecked && otEl) otEl.checked = true;
     renderDtrLiveStatus();
+    if (!$("dtrPreview")?.classList.contains("hidden")) buildDtrPaper();
   });
-  $("dtrOvertimeApproved")?.addEventListener("change", renderDtrLiveStatus);
+  $("dtrOvertimeApproved")?.addEventListener("change", () => {
+    renderDtrLiveStatus();
+    if (!$("dtrPreview")?.classList.contains("hidden")) buildDtrPaper();
+  });
   $("timeLogNightshiftOrRepair")?.addEventListener("change", () => {
     const nsChecked = Boolean(($("timeLogNightshiftOrRepair") as HTMLInputElement | null)?.checked);
     const otEl = $("timeLogOtRequested") as HTMLInputElement | null;
@@ -11130,23 +11730,98 @@ export function initFeatureWiring(): void {
     const locEl = $("dtrLocation") as HTMLInputElement | null;
     if (locEl) locEl.dataset.autoFilled = "0";
     renderDtrUnitOptions();
+    renderDtrLiveStatus();
   });
   $("dtrLocation")?.addEventListener("change", () => {
     const locEl = $("dtrLocation") as HTMLInputElement | null;
     if (locEl) locEl.dataset.autoFilled = "0";
     renderDtrUnitOptions();
+    renderDtrLiveStatus();
+    if (!$("dtrPreview")?.classList.contains("hidden")) buildDtrPaper();
   });
-  $("dtrUnit")?.addEventListener("change", () => {
-    const uEl = $("dtrUnit") as HTMLSelectElement | null;
-    if (uEl) uEl.dataset.autoFilled = "0";
+  $("dtrUnitTrigger")?.addEventListener("click", e => {
+    const target = e.target as HTMLElement | null;
+    const rem = target?.closest<HTMLElement>("[data-remove-dtr-unit]");
+    if (rem) {
+      e.stopPropagation();
+      const targetUnit = (rem.dataset.removeDtrUnit || "").toLowerCase();
+      const next = parseDtrUnitList(val("dtrUnit")).filter(u => u.toLowerCase() !== targetUnit);
+      setDtrSelectedUnits(next, { autoFilled: false });
+      return;
+    }
+    const panel = $("dtrUnitPanel");
+    const trigger = $("dtrUnitTrigger");
+    if (!panel || !trigger) return;
+    const willOpen = panel.classList.contains("hidden");
+    panel.classList.toggle("hidden", !willOpen);
+    trigger.classList.toggle("open", willOpen);
+    trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    if (willOpen) ($("dtrUnitSearchInput") as HTMLInputElement | null)?.focus();
+  });
+  $("dtrUnitPanel")?.addEventListener("change", e => {
+    const cb = e.target as HTMLInputElement | null;
+    if (!cb || cb.dataset.dtrUnitOpt !== "1") return;
+    const panel = $("dtrUnitPanel");
+    const checked = panel
+      ? [...panel.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-dtr-unit-opt]:checked')].map(i => i.value)
+      : [];
+    setDtrSelectedUnits(checked, { autoFilled: false });
+  });
+  $("dtrUnitPanel")?.addEventListener("input", e => {
+    const inp = e.target as HTMLInputElement | null;
+    if (!inp || inp.id !== "dtrUnitSearchInput") return;
+    const q = inp.value.trim().toLowerCase();
+    $("dtrUnitPanel")?.querySelectorAll<HTMLElement>(".dtr-unit-option").forEach(row => {
+      const txt = (row.textContent || "").toLowerCase();
+      row.classList.toggle("hidden", Boolean(q) && !txt.includes(q));
+    });
+  });
+  $("dtrUnitPanel")?.addEventListener("click", e => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("[data-dtr-unit-all]")) {
+      const all = [...($("dtrUnitPanel")?.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-dtr-unit-opt]') || [])].map(i => i.value);
+      setDtrSelectedUnits(all, { autoFilled: false });
+      return;
+    }
+    if (target?.closest("[data-dtr-unit-clear]")) {
+      setDtrSelectedUnits([], { autoFilled: false });
+      return;
+    }
+    if (target?.closest("[data-dtr-unit-done]")) {
+      closeDtrUnitPanel();
+    }
+  });
+  $("editDtrLocation")?.addEventListener("input", renderEditDtrUnitQuickChips);
+  $("editDtrUnit")?.addEventListener("input", renderEditDtrUnitQuickChips);
+  $("editDtrUnitQuickChips")?.addEventListener("click", e => {
+    const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-edit-dtr-unit]");
+    if (!btn) return;
+    const unitName = btn.dataset.editDtrUnit || "";
+    if (!unitName) return;
+    const current = parseDtrUnitList(val("editDtrUnit"));
+    const exists = current.some(u => u.toLowerCase() === unitName.toLowerCase());
+    const next = exists
+      ? current.filter(u => u.toLowerCase() !== unitName.toLowerCase())
+      : [...current, unitName];
+    setVal("editDtrUnit", next.join(", "));
+    renderEditDtrUnitQuickChips();
+  });
+  document.addEventListener("click", e => {
+    const target = e.target as HTMLElement | null;
+    if (!target?.closest("#dtrUnitPicker")) {
+      closeDtrUnitPanel();
+    }
   });
   $("dtrJob")?.addEventListener("input", () => {
     const jobEl = $("dtrJob") as HTMLInputElement | null;
     if (jobEl) jobEl.dataset.autoFilled = "0";
+    renderDtrLiveStatus();
   });
   $("dtrJob")?.addEventListener("change", () => {
     const jobEl = $("dtrJob") as HTMLInputElement | null;
     if (jobEl) jobEl.dataset.autoFilled = "0";
+    renderDtrLiveStatus();
+    if (!$("dtrPreview")?.classList.contains("hidden")) buildDtrPaper();
   });
   ["dtrCutoffFilter", "dtrPreviewCutoff"].forEach(id => {
     $(id)?.addEventListener("change", e => {

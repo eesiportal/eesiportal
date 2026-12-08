@@ -1211,7 +1211,10 @@ function isStandaloneMode(): boolean {
   );
 }
 function isIosDevice(): boolean {
-  return /iphone|ipad|ipod/i.test(navigator.userAgent) && !(window as any).MSStream;
+  const ua = navigator.userAgent || "";
+  const isLegacyIos = /iphone|ipad|ipod/i.test(ua) && !(window as any).MSStream;
+  const isIpadOs = /macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
+  return isLegacyIos || isIpadOs;
 }
 function isAndroidDevice(): boolean {
   return /android/i.test(navigator.userAgent);
@@ -1223,14 +1226,25 @@ export async function syncAndroidDevicePrefsToDb(installed?: boolean): Promise<v
   const soundName = localStorage.getItem("eesi-sound") || "bright";
   const platform = isAndroidDevice() ? "android" : isIosDevice() ? "ios" : "web";
   try {
-    await runtime.client.rpc("register_android_device_prefs", {
+    const { error } = await runtime.client.rpc("register_mobile_device_prefs", {
       p_platform: platform,
       p_sound_enabled: s.enabled && soundName !== "off",
       p_sound_name: soundName,
       p_vibration_enabled: s.vibration,
       p_is_installed: installed ?? isStandaloneMode(),
       p_user_agent: navigator.userAgent,
+      p_splash_duration_ms: 5000,
     });
+    if (error) {
+      await runtime.client.rpc("register_android_device_prefs", {
+        p_platform: platform,
+        p_sound_enabled: s.enabled && soundName !== "off",
+        p_sound_name: soundName,
+        p_vibration_enabled: s.vibration,
+        p_is_installed: installed ?? isStandaloneMode(),
+        p_user_agent: navigator.userAgent,
+      });
+    }
   } catch {}
 }
 
@@ -1259,6 +1273,7 @@ export async function activateAndroidSoundAndVibration(): Promise<void> {
     try { perm = await Notification.requestPermission(); } catch {}
   }
 
+  const ios = isIosDevice();
   if ("vibrate" in navigator) {
     try { navigator.vibrate([220, 90, 220, 90, 320]); } catch {}
   }
@@ -1270,11 +1285,17 @@ export async function activateAndroidSoundAndVibration(): Promise<void> {
 
   const stEl = $("androidAlertsStatus");
   if (stEl) {
-    stEl.textContent = perm === "granted"
-      ? "✅ Sound chime & vibration enabled! Alerts will ring and vibrate."
-      : "🔊 In-app sound & vibration active! Allow browser notifications for lock-screen push alerts.";
+    if (ios) {
+      stEl.textContent = perm === "granted"
+        ? "✅ iPhone sound & lock-screen push alerts enabled!"
+        : "🔊 iPhone sound enabled! Add to Home Screen via Safari Share (↑) for lock-screen push alerts.";
+    } else {
+      stEl.textContent = perm === "granted"
+        ? "✅ Sound chime & vibration enabled! Alerts will ring and vibrate."
+        : "🔊 In-app sound & vibration active! Allow browser notifications for lock-screen push alerts.";
+    }
   }
-  toast("Android sound & vibration activated!");
+  toast(ios ? "iPhone sound alerts activated!" : "Android sound & vibration activated!");
 }
 
 export function refreshPwaInstallUi(): void {
@@ -1282,22 +1303,57 @@ export function refreshPwaInstallUi(): void {
   const ios = isIosDevice();
   const android = isAndroidDevice();
   const canShowPrompt = !standalone && (!!deferredInstallPrompt || ios || android);
-  ["headerInstallBtn", "authInstallBtn", "settingsInstallBtn"].forEach(id => {
+  ["headerInstallBtn", "settingsInstallBtn"].forEach(id => {
     const el = $(id);
     if (!el) return;
     if (standalone) {
       el.classList.add("hidden");
     } else if (id === "settingsInstallBtn") {
       el.classList.remove("hidden");
+      el.textContent = ios
+        ? "🍎 Install iPhone / iPad App"
+        : android
+          ? "🤖 Install Android App"
+          : "📲 Install Android / iPhone App";
     } else {
       el.classList.toggle("hidden", !canShowPrompt);
+      el.textContent = ios ? "🍎 Install" : "📲 Install";
     }
   });
+  const installedBadge = $("androidInstalledBadge");
+  if (installedBadge) {
+    installedBadge.classList.toggle("hidden", !standalone);
+    if (standalone) {
+      installedBadge.textContent = ios
+        ? "✓ Installed as iPhone / iPad App"
+        : android
+          ? "✓ Installed as Android App"
+          : "✓ Installed as Standalone App";
+    }
+  }
 
   const banner = $("androidInstallBanner");
   if (banner) {
     const showBanner = !standalone && !androidBannerDismissed && (android || !!deferredInstallPrompt || ios);
     banner.classList.toggle("hidden", !showBanner);
+    const bTitle = $("mobileBannerTitle");
+    const bSub = $("mobileBannerSub");
+    const bBtn = $("mobileBannerInstallBtn");
+    if (bTitle) {
+      bTitle.textContent = ios
+        ? "EESI Elevators, Inc. · iPhone App"
+        : android
+          ? "EESI Elevators, Inc. · Android App"
+          : "EESI Elevators, Inc. · Mobile App";
+    }
+    if (bSub) {
+      bSub.textContent = ios
+        ? "Tap Install → Share ↑ → Add to Home Screen"
+        : "Install Android App · Sound & Vibration Alerts";
+    }
+    if (bBtn) {
+      bBtn.textContent = ios ? "Add App" : "Install";
+    }
   }
 
   const sheetInstallBtn = $("androidSheetInstallBtn");
@@ -1309,8 +1365,8 @@ export function refreshPwaInstallUi(): void {
       sheetInstallBtn.textContent = deferredInstallPrompt
         ? "📲 Install Official Android App Now"
         : ios
-          ? "📲 Follow Safari Steps Below to Install"
-          : "📲 How to Install on Android Home Screen";
+          ? "🍎 Follow iPhone Safari Steps Below"
+          : "📲 Install on Android Home Screen";
     }
   }
 }
@@ -1369,7 +1425,7 @@ export async function triggerPwaInstall(): Promise<void> {
       return;
     } catch {}
   }
-  // Open Android Material-style Install & Sound/Vibration bottom sheet
+  // Open Android / iPhone Install & Sound/Vibration bottom sheet
   $("iosInstallOverlay")?.classList.remove("hidden");
   refreshPwaInstallUi();
 }
@@ -1395,7 +1451,9 @@ export function initPwaInstall(): void {
             caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))).catch(() => {});
           }
         }).catch(() => {});
-        navigator.serviceWorker.register("/push-sw.js").catch(() => {});
+        navigator.serviceWorker.register("/push-sw.js", { scope: "/" }).then(reg => {
+          void reg.update().catch(() => {});
+        }).catch(() => {});
       }
     } else {
       const updateSW = registerSW({
@@ -1421,7 +1479,9 @@ export function initPwaInstall(): void {
     void syncAndroidDevicePrefsToDb(true);
     toast("EESI Elevators, Inc. installed with sound & vibration alerts!");
   });
-  window.matchMedia("(display-mode: standalone)").addEventListener("change", refreshPwaInstallUi);
+  try {
+    window.matchMedia("(display-mode: standalone)").addEventListener("change", refreshPwaInstallUi);
+  } catch {}
   refreshPwaInstallUi();
 }
 
