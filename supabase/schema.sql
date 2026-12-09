@@ -2315,4 +2315,225 @@ CREATE INDEX IF NOT EXISTS idx_dtr_time_logs_pending_scan
   ON public.dtr_time_logs (user_id, created_at DESC)
   WHERE ai_scan_status IN ('pending', 'unreadable', 'failed');
 
+/* =====================================================================
+   25. LOGIN SESSION PREFERENCES, REMEMBER-ME & AUTH SESSION LOGS
+   ===================================================================== */
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS remember_email_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS last_auth_provider TEXT NOT NULL DEFAULT 'password',
+  ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS public.auth_session_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL DEFAULT 'password',
+  os_family TEXT NOT NULL DEFAULT 'web',
+  remember_email BOOLEAN NOT NULL DEFAULT FALSE,
+  user_agent TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_session_logs_user_created
+  ON public.auth_session_logs (user_id, created_at DESC);
+
+ALTER TABLE public.auth_session_logs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS auth_session_logs_select ON public.auth_session_logs;
+CREATE POLICY auth_session_logs_select ON public.auth_session_logs
+  FOR SELECT
+  USING (auth.uid() = user_id OR public.is_manager());
+
+DROP POLICY IF EXISTS auth_session_logs_insert ON public.auth_session_logs;
+CREATE POLICY auth_session_logs_insert ON public.auth_session_logs
+  FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE OR REPLACE FUNCTION public.record_login_session(
+  p_provider TEXT DEFAULT 'password',
+  p_platform TEXT DEFAULT 'web',
+  p_remember_email BOOLEAN DEFAULT FALSE,
+  p_user_agent TEXT DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_provider TEXT;
+  v_os_family TEXT;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_provider := LOWER(COALESCE(NULLIF(TRIM(p_provider), ''), 'password'));
+  IF v_provider NOT IN ('password', 'email', 'google', 'apple', 'facebook') THEN
+    v_provider := 'password';
+  END IF;
+
+  v_os_family := LOWER(COALESCE(NULLIF(TRIM(p_platform), ''), 'web'));
+  IF v_os_family NOT IN ('android', 'ios', 'web') THEN
+    v_os_family := CASE
+      WHEN COALESCE(p_user_agent, '') ~* 'iphone|ipad|ipod' THEN 'ios'
+      WHEN COALESCE(p_user_agent, '') ~* 'android' THEN 'android'
+      ELSE 'web'
+    END;
+  END IF;
+
+  INSERT INTO public.user_launcher_prefs (
+    user_id, remember_email_enabled, last_auth_provider, last_login_at, mobile_platform, updated_at
+  )
+  VALUES (
+    auth.uid(), COALESCE(p_remember_email, FALSE), v_provider, NOW(), v_os_family, NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    remember_email_enabled = EXCLUDED.remember_email_enabled,
+    last_auth_provider = EXCLUDED.last_auth_provider,
+    last_login_at = NOW(),
+    mobile_platform = EXCLUDED.mobile_platform,
+    updated_at = NOW();
+
+  INSERT INTO public.auth_session_logs (
+    user_id, provider, os_family, remember_email, user_agent
+  )
+  VALUES (
+    auth.uid(), v_provider, v_os_family, COALESCE(p_remember_email, FALSE), LEFT(COALESCE(p_user_agent, ''), 220)
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.record_login_session(TEXT, TEXT, BOOLEAN, TEXT) TO authenticated;
+
+/* =====================================================================
+   26. REMOVE APPLE AUTH PROVIDER, ADD 3D UI & PASSWORD VISIBILITY PREFS
+   ===================================================================== */
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS ui_3d_style_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS password_toggle_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+
+UPDATE public.user_launcher_prefs
+SET last_auth_provider = 'password',
+    updated_at = NOW()
+WHERE LOWER(COALESCE(last_auth_provider, '')) = 'apple';
+
+UPDATE public.auth_session_logs
+SET provider = 'password'
+WHERE LOWER(COALESCE(provider, '')) = 'apple';
+
+CREATE OR REPLACE FUNCTION public.record_login_session(
+  p_provider TEXT DEFAULT 'password',
+  p_platform TEXT DEFAULT 'web',
+  p_remember_email BOOLEAN DEFAULT FALSE,
+  p_user_agent TEXT DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_provider TEXT;
+  v_os_family TEXT;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_provider := LOWER(COALESCE(NULLIF(TRIM(p_provider), ''), 'password'));
+  IF v_provider NOT IN ('password', 'email', 'google', 'facebook') THEN
+    v_provider := 'password';
+  END IF;
+
+  v_os_family := LOWER(COALESCE(NULLIF(TRIM(p_platform), ''), 'web'));
+  IF v_os_family NOT IN ('android', 'ios', 'web') THEN
+    v_os_family := CASE
+      WHEN COALESCE(p_user_agent, '') ~* 'iphone|ipad|ipod' THEN 'ios'
+      WHEN COALESCE(p_user_agent, '') ~* 'android' THEN 'android'
+      ELSE 'web'
+    END;
+  END IF;
+
+  INSERT INTO public.user_launcher_prefs (
+    user_id, remember_email_enabled, ui_3d_style_enabled, password_toggle_enabled,
+    last_auth_provider, last_login_at, mobile_platform, updated_at
+  )
+  VALUES (
+    auth.uid(), COALESCE(p_remember_email, FALSE), TRUE, TRUE,
+    v_provider, NOW(), v_os_family, NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    remember_email_enabled = EXCLUDED.remember_email_enabled,
+    ui_3d_style_enabled = TRUE,
+    password_toggle_enabled = TRUE,
+    last_auth_provider = EXCLUDED.last_auth_provider,
+    last_login_at = NOW(),
+    mobile_platform = EXCLUDED.mobile_platform,
+    updated_at = NOW();
+
+  INSERT INTO public.auth_session_logs (
+    user_id, provider, os_family, remember_email, user_agent
+  )
+  VALUES (
+    auth.uid(), v_provider, v_os_family, COALESCE(p_remember_email, FALSE), LEFT(COALESCE(p_user_agent, ''), 220)
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.record_login_session(TEXT, TEXT, BOOLEAN, TEXT) TO authenticated;
+
+/* ============================================================================
+   27. UNIFIED LOGIN-SESSION APP STYLE & TYPOGRAPHY PREFERENCES
+   ============================================================================ */
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS unified_login_style_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS preferred_app_theme TEXT NOT NULL DEFAULT 'login_ceramic',
+  ADD COLUMN IF NOT EXISTS preferred_font_family TEXT NOT NULL DEFAULT 'poppins';
+
+UPDATE public.user_launcher_prefs
+SET
+  unified_login_style_enabled = TRUE,
+  preferred_app_theme = COALESCE(NULLIF(TRIM(preferred_app_theme), ''), 'login_ceramic'),
+  preferred_font_family = COALESCE(NULLIF(TRIM(preferred_font_family), ''), 'poppins');
+
+CREATE OR REPLACE FUNCTION public.sync_ui_theme_prefs(
+  p_theme TEXT DEFAULT 'login_ceramic',
+  p_font TEXT DEFAULT 'poppins',
+  p_unified BOOLEAN DEFAULT TRUE
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_theme TEXT;
+  v_font TEXT;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_theme := CASE WHEN LOWER(COALESCE(p_theme, '')) = 'obsidian_dark' THEN 'obsidian_dark' ELSE 'login_ceramic' END;
+  v_font := LEFT(COALESCE(NULLIF(TRIM(p_font), ''), 'poppins'), 40);
+
+  INSERT INTO public.user_launcher_prefs (
+    user_id, ui_3d_style_enabled, unified_login_style_enabled, preferred_app_theme, preferred_font_family, updated_at
+  )
+  VALUES (
+    auth.uid(), TRUE, COALESCE(p_unified, TRUE), v_theme, v_font, NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    ui_3d_style_enabled = TRUE,
+    unified_login_style_enabled = EXCLUDED.unified_login_style_enabled,
+    preferred_app_theme = EXCLUDED.preferred_app_theme,
+    preferred_font_family = EXCLUDED.preferred_font_family,
+    updated_at = NOW();
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.sync_ui_theme_prefs(TEXT, TEXT, BOOLEAN) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';
+
+

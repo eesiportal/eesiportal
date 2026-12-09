@@ -21,6 +21,7 @@ import {
   parseReportUnit,
   profileName,
   profileOf,
+  resetPasswordVisibilities,
   roleLabel,
   runtime,
   setVal,
@@ -29,6 +30,7 @@ import {
   stripReportPhotos,
   toast,
   val,
+  wirePasswordToggle,
 } from "./eesiTypes";
 import {
   activateAndroidSoundAndVibration,
@@ -1146,15 +1148,47 @@ function initMainSplash(): void {
 /* ==================== AUTH UI ==================== */
 let pendingAuthNotice = "";
 
-function setAuthStatus(msg: string): void {
+function syncAuthHeroState(mode: "login" | "register" | "reset"): void {
+  const titleEl = $("authModeTitle");
+  const headlineEl = $("authHeroHeadline");
+  const backBtn = $("authBackBtn") as HTMLButtonElement | null;
+  if (mode === "register") {
+    if (titleEl) titleEl.textContent = "Sign Up";
+    if (headlineEl) headlineEl.textContent = "Request your operations account";
+    backBtn?.classList.remove("is-muted");
+  } else if (mode === "reset") {
+    if (titleEl) titleEl.textContent = "Reset Password";
+    if (headlineEl) headlineEl.textContent = "Secure your account password";
+    backBtn?.classList.remove("is-muted");
+  } else {
+    if (titleEl) titleEl.textContent = "Sign In";
+    if (headlineEl) headlineEl.textContent = "Access your field operations today";
+    backBtn?.classList.add("is-muted");
+  }
+}
+
+function setAuthStatus(msg: string, tone?: "error" | "success" | "neutral"): void {
   const el = $("authStatus");
-  if (el) el.textContent = msg;
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("is-error", "is-success");
+  const resolvedTone = tone || (
+    /failed|error|declined|offline|invalid|enter your email/i.test(msg)
+      ? "error"
+      : /submitted|updated|on the way|reachable|connected/i.test(msg)
+        ? "success"
+        : "neutral"
+  );
+  if (resolvedTone === "error") el.classList.add("is-error");
+  else if (resolvedTone === "success") el.classList.add("is-success");
 }
 function showAuth(message?: string): void {
   teardownLive();
   $("pinLockOverlay")?.classList.add("hidden");
   $("authScreen")?.classList.remove("hidden");
   $("app")?.classList.add("hidden");
+  showLoginForm();
+  resetPasswordVisibilities();
   setAuthStatus(message || "Sign in to continue.");
   markMainSplashAppReady();
 }
@@ -1168,12 +1202,16 @@ function showLoginForm(): void {
   $("registerForm")?.classList.add("hidden");
   $("resetForm")?.classList.add("hidden");
   $("loginOptions")?.classList.remove("hidden");
+  resetPasswordVisibilities(["password", "regPassword", "newPassword"]);
+  syncAuthHeroState("login");
 }
 function showResetForm(): void {
   $("loginForm")?.classList.add("hidden");
   $("loginOptions")?.classList.add("hidden");
   $("registerForm")?.classList.add("hidden");
   $("resetForm")?.classList.remove("hidden");
+  resetPasswordVisibilities(["password", "regPassword", "newPassword"]);
+  syncAuthHeroState("reset");
 }
 
 /* ==================== BOOT / SESSION ==================== */
@@ -1333,7 +1371,8 @@ async function bootInner(session: any): Promise<void> {
   showApp();
   checkAppLock();
   requestNotificationPermission();
-  applyTheme(localStorage.getItem("eesi-theme") || "dark");
+  migrateDefaultLoginStyle();
+  applyTheme(localStorage.getItem("eesi-theme") || "light");
   applyDisplaySettings();
   startClock();
   startAutoWeatherSyncLoop();
@@ -1398,6 +1437,28 @@ async function boot(session: any): Promise<void> {
     syncPushSession(session);
     enablePush(true);
     void syncAndroidDevicePrefsToDb();
+    try {
+      const rememberCheck = $("rememberMeCheck") as HTMLInputElement | null;
+      const rememberOn = rememberCheck ? rememberCheck.checked : Boolean(localStorage.getItem("eesi-remember-email"));
+      const provider = String(session?.user?.app_metadata?.provider || "password");
+      const ua = navigator.userAgent || "";
+      const os = /iphone|ipad|ipod/i.test(ua) ? "ios" : /android/i.test(ua) ? "android" : "web";
+      void Promise.resolve(
+        runtime.client.rpc("record_login_session", {
+          p_provider: provider,
+          p_platform: os,
+          p_remember_email: rememberOn,
+          p_user_agent: ua.slice(0, 220),
+        })
+      ).catch(() => {});
+      void Promise.resolve(
+        runtime.client.rpc("sync_ui_theme_prefs", {
+          p_theme: localStorage.getItem("eesi-theme") === "dark" ? "obsidian_dark" : "login_ceramic",
+          p_font: localStorage.getItem("eesi-font") || "poppins",
+          p_unified: true,
+        })
+      ).catch(() => {});
+    } catch {}
     const openedFromPush = await openStartupThread();
     if (!openedFromPush) await restoreLastView();
   } finally {
@@ -1489,11 +1550,78 @@ export async function signOut(): Promise<void> {
 }
 
 function initAuthWiring(): void {
+  const passwordTogglePairs: Array<[string, string]> = [
+    ["togglePasswordBtn", "password"],
+    ["toggleRegPasswordBtn", "regPassword"],
+    ["toggleNewPasswordBtn", "newPassword"],
+    ["togglePinCurrentBtn", "pinCurrent"],
+    ["togglePinNewBtn", "pinNew"],
+    ["togglePinConfirmBtn", "pinConfirm"],
+    ["togglePinLockBtn", "pinLockInput"],
+    ["toggleCurrentPwModalBtn", "currentPassword"],
+    ["toggleNewPwModalBtn", "newPasswordModal"],
+    ["toggleRetypePwModalBtn", "retypeNewPassword"],
+  ];
+  passwordTogglePairs.forEach(([btnId, inputId]) => wirePasswordToggle(btnId, inputId));
+
+  const rememberCheck = $("rememberMeCheck") as HTMLInputElement | null;
+  try {
+    const savedRememberEmail = localStorage.getItem("eesi-remember-email") || "";
+    if (savedRememberEmail) {
+      setVal("email", savedRememberEmail);
+      if (rememberCheck) rememberCheck.checked = true;
+    }
+  } catch {}
+  rememberCheck?.addEventListener("change", () => {
+    try {
+      const currentEmail = val("email").trim();
+      if (rememberCheck.checked && currentEmail) {
+        localStorage.setItem("eesi-remember-email", currentEmail);
+      } else if (!rememberCheck.checked) {
+        localStorage.removeItem("eesi-remember-email");
+      }
+    } catch {}
+  });
+
+  $("authBackBtn")?.addEventListener("click", () => {
+    const onLogin = !$("loginForm")?.classList.contains("hidden");
+    if (!onLogin) {
+      showLoginForm();
+      setAuthStatus("Sign in to continue.");
+    } else {
+      ($("email") as HTMLInputElement | null)?.focus();
+      setAuthStatus("Enter your email and password to sign in.");
+    }
+  });
+
+  $("authSupportBtn")?.addEventListener("click", async () => {
+    if (!navigator.onLine) {
+      setAuthStatus("You appear offline. Connect to Wi-Fi or mobile data to sign in.", "error");
+      return;
+    }
+    setAuthStatus("Checking EESI authentication server…", "neutral");
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      await fetch("https://subzomvuyxvzhhlpsyrf.supabase.co/auth/v1/health", {
+        method: "GET",
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      setAuthStatus("Server connected. New accounts require administrator approval after Sign Up.", "success");
+    } catch {
+      setAuthStatus("Could not verify server reachability. Check your network and try again.", "error");
+    }
+  });
+
   $("showRegisterButton")?.addEventListener("click", () => {
     $("loginForm")?.classList.add("hidden");
     $("loginOptions")?.classList.add("hidden");
+    $("resetForm")?.classList.add("hidden");
     $("registerForm")?.classList.remove("hidden");
-    setAuthStatus("Registration requires approval.");
+    syncAuthHeroState("register");
+    setAuthStatus("Registration requires administrator approval.");
   });
   $("backLoginButton")?.addEventListener("click", () => { showLoginForm(); setAuthStatus("Sign in to continue."); });
   $("resetBackButton")?.addEventListener("click", () => { showLoginForm(); setAuthStatus("Sign in to continue."); });
@@ -1501,11 +1629,19 @@ function initAuthWiring(): void {
   $("loginForm")?.addEventListener("submit", async e => {
     e.preventDefault();
     if (!checkNetwork()) return;
+    const emailInput = val("email").trim();
+    try {
+      if (rememberCheck?.checked && emailInput) {
+        localStorage.setItem("eesi-remember-email", emailInput);
+      } else {
+        localStorage.removeItem("eesi-remember-email");
+      }
+    } catch {}
     const btn = $("loginButton") as HTMLButtonElement | null;
     if (btn) btn.disabled = true;
     setAuthStatus("Signing in…");
     const { data, error } = await runtime.client.auth.signInWithPassword({
-      email: val("email").trim(),
+      email: emailInput,
       password: val("password"),
     });
     setVal("password", "");
@@ -1620,17 +1756,19 @@ function initAuthWiring(): void {
   });
 
   $("forgotButton")?.addEventListener("click", async () => {
+    if (!checkNetwork()) return;
     const email = val("email").trim();
-    if (!email) { setAuthStatus("Enter your email first."); ($("email") as HTMLInputElement | null)?.focus(); return; }
+    if (!email) { setAuthStatus("Enter your email address first.", "error"); ($("email") as HTMLInputElement | null)?.focus(); return; }
     setAuthStatus("Sending reset email…");
     const { error } = await runtime.client.auth.resetPasswordForEmail(email, { redirectTo: runtime.APP_REDIRECT_URL });
     setAuthStatus(error ? "Reset failed: " + error.message : "If the account exists, a reset email is on the way.");
   });
 
   const oauth = async (provider: string) => {
+    if (!checkNetwork()) return;
     setAuthStatus("Opening " + provider + " sign-in…");
     const { error } = await runtime.client.auth.signInWithOAuth({ provider, options: { redirectTo: runtime.APP_REDIRECT_URL } });
-    if (error) setAuthStatus(provider + " sign-in failed: " + error.message);
+    if (error) setAuthStatus(provider + " sign-in failed: " + error.message, "error");
   };
   $("googleButton")?.addEventListener("click", () => oauth("google"));
   $("facebookButton")?.addEventListener("click", () => oauth("facebook"));
@@ -1734,9 +1872,26 @@ export function initEesiApp(): void {
     });
   }
 
+  migrateDefaultLoginStyle();
   applyDisplaySettings();
-  applyTheme(localStorage.getItem("eesi-theme") || "dark");
+  applyTheme(localStorage.getItem("eesi-theme") || "light");
   startClock();
   initAlwaysOnLocation();
   startSession();
+}
+
+function migrateDefaultLoginStyle(): void {
+  try {
+    if (!localStorage.getItem("eesi-login-style-v1")) {
+      const curTheme = localStorage.getItem("eesi-theme");
+      if (!curTheme || curTheme === "dark") {
+        localStorage.setItem("eesi-theme", "light");
+      }
+      const curFont = localStorage.getItem("eesi-font");
+      if (!curFont || curFont === "system") {
+        localStorage.setItem("eesi-font", "poppins");
+      }
+      localStorage.setItem("eesi-login-style-v1", "1");
+    }
+  } catch {}
 }

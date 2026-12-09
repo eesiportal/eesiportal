@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#060e1f">
+<meta name="theme-color" content="#0a0c10">
 <meta name="application-name" content="EESI Elevators, Inc.">
 <title>EESI Elevators, Inc. — Official Operations Console</title>
 <meta name="description" content="Official EESI Elevators, Inc. operations console with reports, DTR half-sheet export, scheduling, PMS checklists, live GPS map, sound &amp; vibration alerts, and realtime chat.">
@@ -30,20 +30,20 @@
   --violet:#1e6cf2;
   --gold:#f5a623;
   --ember:#f59e0b;
-  --void:#060e1f;
-  --void-2:#0a1730;
-  --panel:rgba(12,27,56,.92);
-  --panel-2:rgba(9,21,44,.96);
-  --border:rgba(47,140,255,.28);
-  --border-hot:rgba(47,140,255,.7);
-  --text:#e8f0ff;
-  --muted:#8ea6cc;
+  --void:#0a0c10;
+  --void-2:#11131a;
+  --panel:rgba(22,25,34,.96);
+  --panel-2:rgba(16,18,24,.98);
+  --border:rgba(255,255,255,.12);
+  --border-hot:rgba(96,165,250,.55);
+  --text:#f3f4f6;
+  --muted:#9ca3af;
   --red:#ef4444;
   --green:#22c55e;
   --amber:#f5a623;
   --blue:#2f8cff;
-  --navy:#0a1a36;
-  --sh:0 4px 14px rgba(0,0,0,.35);
+  --navy:#11131a;
+  --sh:0 12px 28px rgba(0,0,0,.35);
 }
 *{box-sizing:border-box}
 html,body{height:100%;overflow-x:hidden;-webkit-tap-highlight-color:transparent;overscroll-behavior:none;max-width:100vw}
@@ -53,62 +53,90 @@ body{
   padding-bottom:calc(70px + env(safe-area-inset-bottom));
   min-height:100dvh;
   color:var(--text);
-  font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  font-family:'Poppins',system-ui,-apple-system,'Segoe UI',sans-serif;
   font-size:15px;
   font-weight:500;
   position:relative;
   isolation:isolate;
   --deco-icon:"✨";
-  background:linear-gradient(180deg,#0a1426 0%,#050b18 100%)!important;
+  background:radial-gradient(900px 520px at 50% -8%,#242938 0%,#12141b 48%,#090a0e 100%)!important;
 }
 .hidden{display:none!important}
 .sr-file-input{position:fixed!important;left:-9999px!important;top:0!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important}
 .muted{color:var(--muted);font-size:13px}
 .tap{cursor:pointer;display:inline-block;flex:0 0 auto}
-h1,h2,h3,.title{font-weight:700;text-transform:uppercase;color:#fff}
+h1,h2,h3,.title{font-weight:700;text-transform:none;letter-spacing:-.02em;color:#ffffff}
 .title{font-size:22px;margin:0 0 16px;position:relative;display:inline-block}
 img,video,canvas,iframe{max-width:100%}
 
 header{
   position:fixed;top:0;left:0;right:0;z-index:25;display:flex;align-items:center;gap:10px;
   padding:calc(12px + env(safe-area-inset-top)) 14px 12px;
-  background:linear-gradient(180deg,rgba(15,36,72,.97) 0%,rgba(11,27,56,.97) 100%);
-  border-bottom:1px solid rgba(47,140,255,.25);
+  background:linear-gradient(180deg,#1e212a 0%,#11131a 68%,#0a0c10 100%);
+  border-bottom:1px solid rgba(255,255,255,.08);
+  box-shadow:0 8px 22px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.12);
 }
-#app{padding-top:calc(62px + env(safe-area-inset-top))}
-.brand,.brand-long{white-space:nowrap;font-size:14px;overflow:visible;color:#fff}
+#app{
+  padding-top:calc(62px + env(safe-area-inset-top));
+  min-height:100dvh;
+  background:linear-gradient(180deg,#181b24 0%,#0a0c10 180px);
+}
+.brand,.brand-long{white-space:nowrap;font-size:14.5px;overflow:visible;color:#ffffff;letter-spacing:-.01em}
 .brand{flex:1;font-weight:700}
 .brand-long{display:inline}
-.hdr-logo{display:block;height:34px;width:auto;flex:none;overflow:visible}
+.hdr-logo{display:block;height:34px;width:auto;flex:none;overflow:visible;filter:drop-shadow(0 3px 6px rgba(0,0,0,.45))}
 .logo-wrap{position:relative;display:inline-block;flex:none;line-height:0}
 .logo-deco{position:absolute;top:-14px;right:-12px;font-size:16px;line-height:1;transform:rotate(16deg);pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
 .auth-logo{width:88px;height:50px;flex:none;display:block}
 .auth-logo .logo-wrap{display:block;width:100%;height:100%}
 .auth-logo svg{width:100%;height:100%;overflow:visible}
 .auth-logo .logo-deco{font-size:22px;top:-18px;right:-16px}
-.hbtn{border-radius:10px;padding:8px 10px;font-size:13px;min-width:auto;min-height:38px;position:relative;overflow:visible}
+.hbtn{
+  width:40px!important;height:40px!important;min-width:40px!important;min-height:40px!important;
+  border-radius:9999px!important;padding:0!important;font-size:14px;position:relative;overflow:visible;
+  display:inline-grid!important;place-items:center!important;
+  background:linear-gradient(160deg,#2c303d 0%,#181b23 100%)!important;
+  border:1px solid rgba(255,255,255,.14)!important;color:#f3f4f6!important;
+  box-shadow:0 7px 14px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -2px 0 rgba(0,0,0,.48)!important;
+}
+.hbtn:hover:not(:disabled){background:linear-gradient(160deg,#363b4b 0%,#20242e 100%)!important;transform:translate3d(0,-1px,0)}
+.hbtn:has(#bell:not(:empty)){width:auto!important;padding:0 12px!important}
 .live-dot{width:10px;height:10px;border-radius:50%;background:var(--amber);flex:none;display:inline-block;animation:pulseDot 2s ease-in-out infinite}
 .live-dot[data-live="1"]{background:var(--green)}
 .live-dot[data-live="0"]{background:var(--red)}
 @keyframes pulseDot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.25);opacity:.7}}
 
-.ticker{overflow:hidden;white-space:nowrap;padding:8px 10px;font-size:12.5px;letter-spacing:.01em;background:#0b1b38;color:#cfe0ff;border-bottom:1px solid rgba(47,140,255,.2)}
-.ticker span{display:inline-block;padding-left:0;will-change:transform;color:#cfe0ff}
+.ticker{
+  overflow:hidden;white-space:nowrap;padding:8px 14px 16px;font-size:12px;letter-spacing:.02em;
+  background:linear-gradient(180deg,#11131a 0%,#0a0c10 100%);
+  color:rgba(229,231,235,.82);border-bottom:0;
+}
+.ticker span{display:inline-block;padding-left:0;will-change:transform;color:rgba(243,244,246,.88)}
 .ticker:hover span,.ticker:active span{animation-play-state:paused!important}
 @keyframes marqueeSingle{0%{transform:translateX(100vw)}100%{transform:translateX(-100%)}}
 
-main{max-width:860px;margin:auto;position:relative}
-main:has(#page-dtr:not(.hidden) #dtrPreview:not(.hidden)){max-width:1180px}
-.ct{padding:16px}
-.card,.item,.stat,.tile,.person,table{
-  background:linear-gradient(180deg,rgba(14,30,62,.95),rgba(9,21,44,.95));
-  border:1px solid rgba(47,140,255,.22);
-  border-radius:14px;
-  box-shadow:var(--sh);
-  position:relative;
-  transition:border-color .25s,box-shadow .25s;
+main{
+  max-width:880px;margin:-8px auto 0;position:relative;
+  min-height:calc(100dvh - 102px);
+  border-radius:30px 30px 0 0;
+  background:linear-gradient(180deg,#181b24 0%,#101218 100%);
+  border-top:1px solid rgba(255,255,255,.14);
+  box-shadow:0 -14px 36px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.12);
+  overflow:visible;
 }
-.card:hover,.item:hover,.person:hover,.tile:hover,.stat:hover{border-color:rgba(47,140,255,.5);box-shadow:0 6px 20px rgba(30,108,242,.18)}
+main:has(#page-dtr:not(.hidden) #dtrPreview:not(.hidden)){max-width:1180px}
+.ct{padding:20px 18px 24px}
+.card,.item,.stat,.tile,.person,table{
+  background:linear-gradient(180deg,#1d212b 0%,#13161e 100%);
+  border:1px solid rgba(255,255,255,.1);
+  border-radius:20px;
+  box-shadow:0 10px 24px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.1),inset 0 -2px 0 rgba(0,0,0,.35);
+  position:relative;
+  transition:transform .18s cubic-bezier(.22,1,.36,1),border-color .18s ease,box-shadow .18s ease;
+}
+.card:hover,.item:hover,.person:hover,.tile:hover,.stat:hover{border-color:rgba(255,255,255,.22)}
+.tile:hover,.stat:hover{transform:translate3d(0,-2px,0)}
+.tile:active,.stat:active{transform:translate3d(0,1px,0) scale(.985)}
 .card{padding:16px;margin-bottom:14px}
 .item{padding:14px;margin-bottom:10px}
 .item.site-selected{border-color:var(--cyan)!important;box-shadow:0 0 0 1px var(--cyan),0 6px 18px rgba(47,140,255,.28)!important}
@@ -366,64 +394,109 @@ body.compact .time12-wrap select{padding:6px 4px;font-size:14px!important}
 #liveClock{font-size:clamp(22px,5vw,32px);font-weight:800;line-height:1.25;color:#e8f0ff}
 #liveWeather{font-size:clamp(16px,3.6vw,21px);font-weight:700;margin-top:8px;color:#2f8cff}
 
-/* Buttons with Shadow & Daily/Session Decoration */
+/* 3D Tactile Buttons & Navigation Controls */
 button{
-  cursor:pointer;position:relative;overflow:hidden;min-height:42px;min-width:42px;padding:10px 14px;
-  border-radius:10px;box-shadow:0 4px 12px rgba(0,0,0,.45);
-  color:#cfe0ff;background:rgba(47,140,255,.08);border:1px solid rgba(47,140,255,.3);
-  font-weight:600;transition:transform .18s,box-shadow .22s,background .2s;
+  cursor:pointer;position:relative;overflow:hidden;min-height:42px;min-width:42px;padding:10px 16px;
+  border-radius:9999px;
+  box-shadow:0 5px 12px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.14),inset 0 -2.5px 0 rgba(0,0,0,.36);
+  color:#f3f4f6;background:linear-gradient(180deg,#2c303a 0%,#181b22 100%);
+  border:1px solid rgba(255,255,255,.14);
+  font-weight:600;transition:transform .16s cubic-bezier(.22,1,.36,1),background .16s ease;
 }
-button:hover:not(:disabled){background:rgba(47,140,255,.16);box-shadow:0 6px 16px rgba(30,108,242,.35);transform:translateY(-1px)}
-button:active:not(:disabled){transform:translateY(1px) scale(.97)}
+button:hover:not(:disabled){background:linear-gradient(180deg,#373c49 0%,#1f232c 100%);transform:translate3d(0,-1px,0)}
+button:active:not(:disabled){transform:translate3d(0,2px,0) scale(.98)}
 button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 button:disabled{opacity:.45;cursor:not-allowed}
-.btn,.chat-send{background:#1e6cf2;color:#fff;border:1px solid #1e6cf2;font-weight:700;box-shadow:0 4px 14px rgba(30,108,242,.45)}
-.btn:hover:not(:disabled){background:#2f7cff;border-color:#2f7cff;box-shadow:0 6px 20px rgba(30,108,242,.6)}
-.red{background:rgba(239,68,68,.14);color:#ff6b6b;border:1px solid rgba(239,68,68,.45);box-shadow:0 4px 12px rgba(239,68,68,.25)}
-.green{background:#22c55e;color:#06210f;border:0;box-shadow:0 4px 14px rgba(34,197,94,.4)}
-.gray{background:rgba(148,163,184,.12);color:#cfe0ff;border:1px solid rgba(148,163,184,.3);box-shadow:0 3px 10px rgba(0,0,0,.35)}
-.small-btn{padding:6px 10px;font-size:11px;min-height:32px;border-radius:8px}
-.tab,.filter,.chip{padding:8px 14px;font-size:11px;min-height:38px;background:rgba(12,27,56,.9);color:#8ea6cc;border:1px solid rgba(47,140,255,.2);border-radius:999px;font-weight:600;box-shadow:0 3px 10px rgba(0,0,0,.35)}
-.tab.active,.filter.active,.chip.active{background:#1e3f7a;color:#fff;border-color:rgba(47,140,255,.6);box-shadow:0 4px 14px rgba(30,108,242,.45)}
-.text-button,.composer-btn,.composer-emoji,.story,.info-row,.thread-row,.msg-context-btn{box-shadow:none}
+.btn,.chat-send{
+  background:linear-gradient(180deg,#2c303a 0%,#14161c 100%);color:#ffffff;border:1px solid #353945;font-weight:600;
+  box-shadow:0 10px 20px rgba(0,0,0,.36),inset 0 1.5px 0 rgba(255,255,255,.22),inset 0 -3px 0 rgba(0,0,0,.52);
+}
+.btn:hover:not(:disabled),.chat-send:hover:not(:disabled){background:linear-gradient(180deg,#383d4a 0%,#1c1f27 100%);border-color:#4b5563}
+.red{
+  background:linear-gradient(180deg,rgba(239,68,68,.24) 0%,rgba(153,27,27,.3) 100%);color:#fca5a5;
+  border:1px solid rgba(248,113,113,.48);
+  box-shadow:0 5px 12px rgba(153,27,27,.28),inset 0 1px 0 rgba(255,255,255,.16),inset 0 -2px 0 rgba(0,0,0,.3);
+}
+.green{
+  background:linear-gradient(180deg,#4ade80 0%,#16a34a 100%);color:#052e16;border:1px solid #86efac;
+  box-shadow:0 7px 16px rgba(22,163,74,.38),inset 0 1.5px 0 rgba(255,255,255,.45),inset 0 -3px 0 rgba(5,46,22,.32);
+}
+.gray{
+  background:linear-gradient(180deg,#2a2e38 0%,#1b1e26 100%);color:#e5e7eb;
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 4px 10px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.14),inset 0 -2px 0 rgba(0,0,0,.32);
+}
+.small-btn{padding:6px 12px;font-size:11.5px;min-height:34px;border-radius:9999px}
+.tab,.filter,.chip{
+  padding:8px 15px;font-size:11.5px;min-height:38px;
+  background:linear-gradient(180deg,#20242e 0%,#14171f 100%);
+  color:#d1d5db;border:1px solid rgba(255,255,255,.12);border-radius:9999px;font-weight:600;
+  box-shadow:0 4px 10px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.1),inset 0 -2px 0 rgba(0,0,0,.28);
+}
+.tab.active,.filter.active,.chip.active{
+  background:linear-gradient(180deg,#ffffff 0%,#e5e7eb 100%);color:#14171c;border-color:#ffffff;
+  box-shadow:0 6px 16px rgba(0,0,0,.4),inset 0 1.5px 0 #ffffff,inset 0 -2.5px 0 rgba(0,0,0,.15);
+}
+.text-button,.composer-btn,.composer-emoji,.story,.info-row,.thread-row,.msg-context-btn,.pw-eye-btn{box-shadow:none}
 .text-button:hover:not(:disabled),.composer-btn:hover:not(:disabled),.story:hover:not(:disabled),.info-row:hover:not(:disabled){box-shadow:none;transform:none}
 
-body:not(.no-decor) button:not(.text-button):not(.composer-btn):not(.composer-emoji):not(.story):not(.info-row):not(.thread-row):not(.msg-context-btn):not(.report-att-del):not(.msgr-icon){padding-right:22px}
+body:not(.no-decor) button:not(.text-button):not(.composer-btn):not(.composer-emoji):not(.story):not(.info-row):not(.thread-row):not(.msg-context-btn):not(.report-att-del):not(.msgr-icon):not(.pw-eye-btn):not(.hbtn):not(.auth-eye-btn):not(.auth-circle-nav):not(.auth-social-circle):not(.auth-submit-pill):not(.auth-back-pill):not(.auth-forgot-link):not(.auth-switch-btn){padding-right:22px}
 body:not(.no-decor) .seg button{padding-right:16px!important}
 body:not(.no-decor) nav.bottom button{padding-right:0}
-body:not(.no-decor) button:not(.text-button):not(.composer-btn):not(.composer-emoji):not(.story):not(.info-row):not(.thread-row):not(.msg-context-btn):not(.report-att-del)::after{
-  content:var(--deco-icon);position:absolute;top:3px;right:5px;font-size:10px;line-height:1;opacity:.85;pointer-events:none;
+body:not(.no-decor) button:not(.text-button):not(.composer-btn):not(.composer-emoji):not(.story):not(.info-row):not(.thread-row):not(.msg-context-btn):not(.report-att-del):not(.pw-eye-btn):not(.hbtn):not(.auth-eye-btn):not(.auth-circle-nav):not(.auth-social-circle):not(.auth-submit-pill):not(.auth-back-pill):not(.auth-forgot-link):not(.auth-switch-btn)::after{
+  content:var(--deco-icon);position:absolute;top:3px;right:7px;font-size:10px;line-height:1;opacity:.85;pointer-events:none;
 }
 body:not(.no-decor) nav.bottom button:not(.active)::after{opacity:.45;top:4px;right:8px;font-size:9px}
 body:not(.no-decor) nav.bottom button.active::after{opacity:.95;top:4px;right:8px;font-size:10px}
 body:not(.no-decor) .msgr-icon::after{top:2px;right:2px;font-size:9px}
-body:not(.no-decor) .app-icon-tile::after{content:none!important}
+body:not(.no-decor) .app-icon-tile::after,
+body:not(.no-decor) .pw-eye-btn::after,
+body:not(.no-decor) .hbtn::after{content:none!important}
 body.no-decor button::after{content:none!important}
 
-.badge,.badge-role{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;margin-left:6px;background:rgba(47,140,255,.1);border:1px solid rgba(47,140,255,.5);color:#7fb8ff}
+/* Reusable 3D Show/Hide Password Field Wrapper (Modals & Forms) */
+.pw-field-wrap{position:relative;display:flex;align-items:center}
+.pw-field-wrap input{padding-right:52px!important}
+.pw-eye-btn{
+  position:absolute;right:6px;top:50%;transform:translateY(-50%)!important;z-index:2;
+  width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important;
+  padding:0!important;margin:0!important;border-radius:9999px!important;
+  display:grid!important;place-items:center!important;
+  background:linear-gradient(180deg,#2d313d 0%,#12141a 100%)!important;
+  color:#ffffff!important;border:1px solid rgba(255,255,255,.14)!important;
+  box-shadow:0 5px 12px rgba(17,20,26,.34),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -2px 0 rgba(0,0,0,.5)!important;
+}
+.pw-eye-btn:hover:not(:disabled){
+  background:linear-gradient(180deg,#393e4d 0%,#191c24 100%)!important;
+  transform:translateY(-50%)!important;
+}
+.pw-eye-btn:active:not(:disabled){transform:translateY(-50%) scale(.94)!important}
+.pw-eye-btn svg{width:17px;height:17px;display:block}
+
+.badge,.badge-role{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;margin-left:6px;background:rgba(47,140,255,.12);border:1px solid rgba(96,165,250,.45);color:#93c5fd}
 .field{margin-bottom:12px;position:relative}
-label{display:block;margin-bottom:6px;color:#8ea6cc;text-transform:uppercase;font-size:11px;font-weight:600}
-input,select,textarea{width:100%;padding:11px 12px;font-size:16px!important;font-weight:500;touch-action:manipulation;transition:border-color .2s,box-shadow .22s;background:rgba(6,14,31,.8);color:#e8f0ff;border:1px solid rgba(47,140,255,.25);border-radius:10px}
-input:focus,select:focus,textarea:focus{outline:none;border-color:#2f8cff;box-shadow:0 0 0 3px rgba(47,140,255,.18)}
+label{display:block;margin-bottom:6px;color:#9ca3af;text-transform:none;font-size:11.5px;font-weight:600}
+input,select,textarea{width:100%;padding:12px 14px;font-size:15px!important;font-weight:500;touch-action:manipulation;transition:border-color .2s,box-shadow .22s,background .2s;background:rgba(14,16,22,.9);color:#f3f4f6;border:1.5px solid rgba(255,255,255,.14);border-radius:16px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:#60a5fa;box-shadow:0 0 0 3px rgba(47,140,255,.18)}
 textarea{resize:vertical;min-height:80px}
 .dtr-unit-picker{position:relative}
-.dtr-unit-trigger{width:100%;min-height:46px;padding:7px 34px 7px 10px!important;display:flex;flex-wrap:wrap;align-items:center;gap:6px;text-align:left;background:rgba(6,14,31,.8);color:#e8f0ff;border:1px solid rgba(47,140,255,.25);border-radius:10px;box-shadow:none;font-size:14px;font-weight:500;cursor:pointer}
-.dtr-unit-trigger:hover:not(:disabled){background:rgba(12,27,56,.92);border-color:rgba(47,140,255,.5);box-shadow:none;transform:none}
-.dtr-unit-trigger.open{border-color:#2f8cff;box-shadow:0 0 0 3px rgba(47,140,255,.18)}
-.dtr-unit-placeholder{color:#8ea6cc;font-size:15px}
-.dtr-unit-caret{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:12px;color:#8ea6cc;pointer-events:none}
-.dtr-unit-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:8px;background:rgba(30,108,242,.24);border:1px solid rgba(47,140,255,.55);color:#e8f0ff;font-size:12.5px;font-weight:700;line-height:1.25}
+.dtr-unit-trigger{width:100%;min-height:48px;padding:7px 34px 7px 12px!important;display:flex;flex-wrap:wrap;align-items:center;gap:6px;text-align:left;background:rgba(14,16,22,.9);color:#f3f4f6;border:1.5px solid rgba(255,255,255,.14);border-radius:16px;box-shadow:none;font-size:14px;font-weight:500;cursor:pointer}
+.dtr-unit-trigger:hover:not(:disabled){background:rgba(24,27,36,.96);border-color:rgba(255,255,255,.32);box-shadow:none;transform:none}
+.dtr-unit-trigger.open{border-color:#60a5fa;box-shadow:0 0 0 3px rgba(47,140,255,.18)}
+.dtr-unit-placeholder{color:#9ca3af;font-size:14.5px}
+.dtr-unit-caret{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:12px;color:#9ca3af;pointer-events:none}
+.dtr-unit-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:rgba(47,140,255,.22);border:1px solid rgba(96,165,250,.48);color:#f3f4f6;font-size:12.5px;font-weight:700;line-height:1.25}
 .dtr-unit-chip-x{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:11px;font-weight:800;cursor:pointer;line-height:1}
 .dtr-unit-chip-x:hover{background:rgba(239,68,68,.8)}
 .dtr-unit-count{margin-left:auto;padding:2px 7px;border-radius:999px;background:rgba(34,197,94,.18);border:1px solid rgba(34,197,94,.45);color:#86efac;font-size:11px;font-weight:800}
-.dtr-unit-panel{position:absolute;left:0;right:0;top:calc(100% + 5px);z-index:50;border-radius:12px;border:1px solid rgba(47,140,255,.42);background:#0b1b38;box-shadow:0 14px 32px rgba(0,0,0,.62);padding:8px;display:flex;flex-direction:column;gap:6px}
-.dtr-unit-panel-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid rgba(47,140,255,.18)}
-.dtr-unit-search{padding:7px 10px!important;font-size:13.5px!important;min-height:36px}
+.dtr-unit-panel{position:absolute;left:0;right:0;top:calc(100% + 5px);z-index:50;border-radius:16px;border:1px solid rgba(255,255,255,.16);background:#151821;box-shadow:0 16px 36px rgba(0,0,0,.62);padding:8px;display:flex;flex-direction:column;gap:6px}
+.dtr-unit-panel-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.12)}
+.dtr-unit-search{padding:7px 12px!important;font-size:13.5px!important;min-height:38px}
 .dtr-unit-list{max-height:210px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
-.dtr-unit-option{display:flex;align-items:center;gap:9px;padding:8px 10px;margin:0;border-radius:9px;border:1px solid transparent;cursor:pointer;text-transform:none;font-size:13.5px;font-weight:600;color:#e8f0ff;min-height:38px;user-select:none}
-.dtr-unit-option:hover{background:rgba(47,140,255,.14)}
-.dtr-unit-option.is-checked{background:rgba(30,108,242,.22);border-color:rgba(47,140,255,.45)}
-.dtr-unit-option input[type="checkbox"]{width:17px;height:17px;margin:0;flex:none;accent-color:#2f8cff}
+.dtr-unit-option{display:flex;align-items:center;gap:9px;padding:8px 10px;margin:0;border-radius:10px;border:1px solid transparent;cursor:pointer;text-transform:none;font-size:13.5px;font-weight:600;color:#f3f4f6;min-height:38px;user-select:none}
+.dtr-unit-option:hover{background:rgba(255,255,255,.08)}
+.dtr-unit-option.is-checked{background:rgba(47,140,255,.22);border-color:rgba(96,165,250,.45)}
+.dtr-unit-option input[type="checkbox"]{width:17px;height:17px;margin:0;flex:none;accent-color:#16181d}
 .dtr-unit-option small{color:var(--muted);font-weight:500;font-size:11.5px}
 .dtr-edit-unit-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .dtr-edit-unit-chips .chip{padding:4px 10px;min-height:28px;font-size:11.5px}
@@ -432,16 +505,16 @@ body:not(.no-decor) .dtr-unit-trigger::after{content:none!important}
 .check-row input{width:auto}
 .tabs,.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 
-nav.bottom{position:fixed;bottom:0;left:0;right:0;height:calc(68px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:flex;z-index:30;background:linear-gradient(180deg,rgba(12,29,61,.97),rgba(8,20,41,.98));border-top:1px solid rgba(47,140,255,.25)}
-nav.bottom button{flex:1;min-height:68px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;position:relative;background:transparent;border:0;border-radius:0;box-shadow:none;color:#7d93b8;font-size:11px;font-weight:600}
-nav.bottom button:hover:not(:disabled){background:transparent;box-shadow:none;transform:none}
-nav.bottom button span{font-size:22px}
-nav.bottom button.active{color:#fff;background:rgba(30,108,242,.35);border-radius:999px}
-nav.bottom button.active::before{content:"";position:absolute;top:6px;width:30px;height:3px;border-radius:0 0 3px 3px;background:#2f8cff}
+nav.bottom{position:fixed;bottom:0;left:0;right:0;height:calc(68px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:flex;z-index:30;background:linear-gradient(180deg,#181b23 0%,#0b0d12 100%);border-top:1px solid rgba(255,255,255,.1);box-shadow:0 -10px 26px rgba(0,0,0,.44),inset 0 1px 0 rgba(255,255,255,.08)}
+nav.bottom button{flex:1;min-height:56px;margin:6px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative;background:transparent;border:0;border-radius:9999px;box-shadow:none;color:#9ca3af;font-size:11px;font-weight:600}
+nav.bottom button:hover:not(:disabled){background:rgba(255,255,255,.06);box-shadow:none;transform:none}
+nav.bottom button span{font-size:21px;line-height:1}
+nav.bottom button.active{color:#14171c;background:linear-gradient(180deg,#ffffff 0%,#e5e7eb 100%);border-radius:9999px;box-shadow:0 6px 16px rgba(0,0,0,.35),inset 0 1.5px 0 #ffffff,inset 0 -2px 0 rgba(0,0,0,.15)}
+nav.bottom button.active::before{display:none}
 @supports(padding:max(0px)){nav.bottom{padding-bottom:max(6px,env(safe-area-inset-bottom))}}
 
 .person{display:flex;align-items:center;gap:12px;width:100%;padding:12px;margin:6px 0;text-align:left}
-.avatar{width:44px;height:44px;flex:0 0 44px;border-radius:50%;object-fit:cover;background:#1e6cf2;color:#fff;border:2px solid rgba(47,140,255,.6);font-weight:700}
+.avatar{width:44px;height:44px;flex:0 0 44px;border-radius:50%;object-fit:cover;background:linear-gradient(180deg,#2c303a 0%,#14161c 100%);color:#fff;border:2px solid rgba(255,255,255,.22);font-weight:700}
 .initial{display:grid;place-items:center;font-weight:900;font-size:16px}
 .person-info{flex:1;min-width:0}
 .person-info b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:700}
@@ -605,22 +678,286 @@ nav.bottom{z-index:30}
 .call-controls .call-end,.call-controls .call-decline{background:linear-gradient(135deg,#ff3366,#b91c40)}
 .call-controls .call-accept{background:linear-gradient(135deg,#00ffa3,#00b374);color:#021a11}
 
-.auth-screen{position:fixed;inset:0;z-index:300;display:grid;place-items:center;padding:24px 18px;overflow:auto;background:radial-gradient(900px 480px at 50% -12%,#1a2050 0%,#0d1229 55%,#02030a 100%)}
-.auth-wrap{width:100%;max-width:420px;margin:auto;position:relative;z-index:1}
-.auth-brand{display:flex;align-items:center;gap:12px;margin:0 0 20px;color:#fff}
-.auth-brand-name{font-size:15px;font-weight:900;color:#fff}
-.auth-brand-sub{font-size:12px;color:#9fb0cc;margin-top:3px}
-.auth-card{background:linear-gradient(160deg,rgba(10,16,42,.96),rgba(4,8,24,.98));color:#e8f4ff;border-radius:20px;padding:26px;box-shadow:0 0 60px rgba(0,240,255,.25);position:relative}
-.auth-card h2{font-size:20px;margin:0 0 6px;font-weight:800}
-.auth-card .lede{color:#8fa3c9;font-size:13px;margin:0 0 18px;line-height:1.5}
-.auth-card .status{color:#7fb8ff;text-align:center;font-size:13px;margin:16px 0 0;min-height:18px}
-.auth-links{display:flex;justify-content:space-between;gap:10px;margin:14px 0 0}
+.auth-screen{
+  position:fixed;inset:0;z-index:300;
+  display:flex;justify-content:center;align-items:center;
+  padding:20px 16px;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  background:radial-gradient(900px 520px at 50% -8%,#242938 0%,#12141b 48%,#090a0e 100%);
+  font-family:'Poppins',system-ui,-apple-system,'Segoe UI',sans-serif!important;
+}
+#authScreen *:not(svg):not(svg *){font-family:'Poppins',system-ui,-apple-system,'Segoe UI',sans-serif!important}
+#authScreen button::after{content:none!important}
+body:has(#mainSplash:not(.hidden)) #authScreen *,
+body:has(#mainSplash:not(.hidden)) #authScreen *::after,
+#authScreen.hidden *,
+#authScreen.hidden *::after{animation-play-state:paused!important}
+.auth-wrap{
+  width:100%;max-width:420px;margin:auto;position:relative;z-index:1;
+  display:flex;flex-direction:column;
+  background:linear-gradient(180deg,#1d2029 0%,#101218 55%,#090b0f 100%);
+  border-radius:32px;overflow:hidden;
+  border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 28px 80px rgba(0,0,0,.72),inset 0 1.5px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(0,0,0,.6);
+}
+.auth-hero{
+  position:relative;padding:18px 22px 26px;color:#ffffff;perspective:900px;
+  background:
+    radial-gradient(ellipse 85% 65% at 50% 62%,rgba(47,140,255,.18) 0%,rgba(255,229,0,.05) 45%,transparent 75%),
+    linear-gradient(180deg,#1e212a 0%,#11131a 65%,#0a0c10 100%);
+}
+.auth-topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin-bottom:18px;
+}
+.auth-circle-nav{
+  width:42px!important;height:42px!important;min-width:42px!important;min-height:42px!important;
+  padding:0!important;border-radius:9999px!important;
+  display:grid!important;place-items:center!important;
+  background:linear-gradient(160deg,#2c303d 0%,#181b23 100%)!important;
+  border:1px solid rgba(255,255,255,.14)!important;
+  color:#f3f4f6!important;
+  box-shadow:0 7px 14px rgba(0,0,0,.44),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -2px 0 rgba(0,0,0,.48)!important;
+}
+.auth-circle-nav:hover:not(:disabled){
+  background:linear-gradient(160deg,#363b4b 0%,#20242e 100%)!important;transform:translate3d(0,-1px,0);
+}
+.auth-circle-nav:active:not(:disabled){transform:translate3d(0,1.5px,0) scale(.96)}
+.auth-circle-nav.is-muted{opacity:.48}
+.auth-circle-nav svg{width:18px;height:18px;display:block}
+.auth-topbar-title{
+  font-size:14.5px;font-weight:500;color:#f3f4f6;letter-spacing:.01em;
+}
+.auth-hero-headline{
+  margin:0 0 14px;font-size:clamp(24px,6vw,29px);font-weight:700;
+  line-height:1.18;letter-spacing:-.02em;color:#ffffff!important;
+  text-transform:none!important;text-wrap:balance;max-width:265px;
+  text-shadow:0 3px 12px rgba(0,0,0,.45);
+}
+.auth-hero-showcase{
+  position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:8px 0 8px;transform-style:preserve-3d;
+}
+.auth-hero-logo-wrap{
+  position:relative;width:166px;aspect-ratio:356/196;transform-style:preserve-3d;
+}
+.auth-hero-logo-stack{
+  position:relative;width:100%;height:100%;transform-style:preserve-3d;
+  animation:authHeroFloat3d 5s ease-in-out infinite;
+  will-change:transform;
+}
+.auth-hero-logo-layer{
+  position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;pointer-events:none;
+}
+.auth-hero-logo-layer.depth-3{transform:translateZ(-9px);filter:brightness(.3) contrast(1.2);opacity:.95}
+.auth-hero-logo-layer.depth-2{transform:translateZ(-6px);filter:brightness(.48) saturate(1.1);opacity:.97}
+.auth-hero-logo-layer.depth-1{transform:translateZ(-3px);filter:brightness(.7) saturate(1.12);opacity:.99}
+.auth-hero-logo-layer.face{
+  transform:translateZ(0);
+  filter:drop-shadow(0 18px 26px rgba(0,0,0,.82)) drop-shadow(0 0 20px rgba(47,140,255,.32));
+}
+.auth-hero-sheen{
+  position:absolute;inset:2% 1% 2% 1%;pointer-events:none;z-index:4;border-radius:6px;overflow:hidden;
+  transform:translateZ(2px);
+}
+.auth-hero-sheen::after{
+  content:"";position:absolute;top:-30%;bottom:-30%;left:-60%;width:44%;
+  background:linear-gradient(108deg,transparent 0%,rgba(255,255,255,0) 28%,rgba(255,255,255,.42) 50%,rgba(255,255,255,0) 72%,transparent 100%);
+  transform:skewX(-20deg) translateX(-120%);
+  animation:authHeroSheen 5.5s ease-in-out 1.2s infinite;
+}
+@keyframes authHeroFloat3d{
+  0%,100%{transform:rotateX(5deg) rotateY(-4deg) translate3d(0,0,0)}
+  50%{transform:rotateX(-2deg) rotateY(4deg) translate3d(0,-4px,6px)}
+}
+@keyframes authHeroSheen{
+  0%,58%{transform:skewX(-20deg) translateX(-120%)}
+  92%,100%{transform:skewX(-20deg) translateX(380%)}
+}
+@media(prefers-reduced-motion:reduce){
+  .auth-hero-logo-stack,.auth-hero-sheen::after{animation:none!important}
+}
+.auth-hero-pedestal{
+  width:184px;height:14px;margin-top:4px;border-radius:50%;
+  background:radial-gradient(ellipse at center,rgba(0,0,0,.92) 0%,rgba(56,189,248,.18) 48%,transparent 75%);
+  filter:blur(4px);
+}
+.auth-hero-caption{
+  margin-top:6px;font-size:11px;font-weight:500;letter-spacing:.12em;
+  text-transform:uppercase;color:rgba(209,213,219,.66);
+}
+.auth-card{
+  background:linear-gradient(180deg,#ffffff 0%,#f9fafc 100%)!important;color:#14171c!important;
+  border-radius:30px 30px 0 0;
+  padding:24px 22px 22px;margin-top:-10px;
+  position:relative;z-index:3;
+  border-top:1px solid rgba(255,255,255,.9);
+  box-shadow:0 -14px 36px rgba(0,0,0,.4),inset 0 2px 0 rgba(255,255,255,1);
+}
+.auth-sheet-head{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:6px;
+}
+.auth-card h2{
+  font-size:21px;margin:0;font-weight:700;color:#14171c!important;
+  text-transform:none!important;letter-spacing:-.02em;line-height:1.2;
+}
+.auth-portal-tag{
+  display:inline-flex;align-items:center;gap:4px;flex:none;
+  font-size:12px;font-weight:600;color:#4b5563!important;margin-top:4px;white-space:nowrap;
+}
+.auth-portal-tag svg{width:14px;height:14px;color:#f59e0b;flex:none}
+.auth-card .lede{
+  color:#7c8493!important;font-size:12px;margin:0 0 18px;line-height:1.45;font-weight:400;
+}
+.auth-pill-field{
+  display:flex;align-items:center;gap:10px;height:54px;
+  padding:0 7px 0 8px;margin-bottom:12px;
+  border-radius:9999px;background:linear-gradient(180deg,#edeff4 0%,#f5f7fa 100%);
+  border:1.5px solid #e4e7ee;
+  box-shadow:inset 0 2px 5px rgba(15,23,42,.08),inset 0 -1px 0 rgba(255,255,255,.95),0 2px 6px rgba(15,23,42,.03);
+  transition:background .16s ease,border-color .16s ease;
+}
+.auth-pill-field:focus-within{
+  background:#ffffff;border-color:#16181d;
+  box-shadow:0 8px 18px rgba(17,24,39,.1),inset 0 1px 3px rgba(15,23,42,.05);
+}
+.auth-input-ico{
+  width:38px;height:38px;border-radius:9999px;flex:none;
+  background:linear-gradient(180deg,#ffffff 0%,#edf0f5 100%);color:#4b5563;
+  border:1px solid rgba(255,255,255,.95);
+  display:grid;place-items:center;
+  box-shadow:0 3px 7px rgba(15,23,42,.1),inset 0 1px 0 #ffffff,inset 0 -1.5px 0 rgba(15,23,42,.06);
+}
+.auth-input-ico svg{width:17px;height:17px;display:block}
+#authScreen .auth-pill-field input,
+#authScreen .auth-pill-field select{
+  flex:1;min-width:0;width:auto!important;height:100%;
+  border:0!important;background:transparent!important;
+  color:#14171c!important;font-size:14px!important;font-weight:500!important;
+  padding:0 6px 0 0!important;margin:0!important;box-shadow:none!important;border-radius:0!important;
+}
+#authScreen .auth-pill-field input::placeholder{color:#9ca3af!important;font-weight:400!important}
+.auth-eye-btn{
+  width:40px!important;height:40px!important;min-width:40px!important;min-height:40px!important;
+  padding:0!important;border-radius:9999px!important;flex:none;
+  background:linear-gradient(180deg,#2d313d 0%,#12141a 100%)!important;color:#ffffff!important;
+  border:1px solid rgba(255,255,255,.12)!important;
+  display:grid!important;place-items:center!important;
+  box-shadow:0 5px 12px rgba(17,20,26,.3),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -2px 0 rgba(0,0,0,.52)!important;
+}
+.auth-eye-btn:hover:not(:disabled){background:linear-gradient(180deg,#393e4d 0%,#191c24 100%)!important;transform:translate3d(0,-1px,0)}
+.auth-eye-btn:active:not(:disabled){transform:translate3d(0,1.5px,0) scale(.95)}
+.auth-eye-btn svg{width:17px;height:17px;display:block}
+.auth-remember-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin:4px 2px 16px;
+}
+.auth-remember{
+  display:inline-flex!important;align-items:center;gap:8px;margin:0!important;
+  cursor:pointer;text-transform:none!important;
+  font-size:12.5px!important;font-weight:500!important;color:#6b7280!important;user-select:none;
+}
+.auth-remember input[type="checkbox"]{
+  width:17px!important;height:17px!important;min-width:17px;margin:0!important;padding:0!important;
+  accent-color:#16181d;border-radius:5px;cursor:pointer;flex:none;
+}
+.auth-forgot-link{
+  background:none!important;border:0!important;box-shadow:none!important;
+  padding:4px 0!important;min-height:auto!important;min-width:auto!important;
+  color:#14171c!important;font-size:12.5px!important;font-weight:600!important;
+}
+.auth-forgot-link:hover:not(:disabled){color:#1e6cf2!important;background:none!important;transform:none;box-shadow:none!important}
+.auth-submit-pill{
+  width:100%;height:54px!important;min-height:54px!important;
+  border-radius:9999px!important;border:1px solid #2b2f3a!important;padding:0 20px!important;
+  background:linear-gradient(180deg,#2c303a 0%,#14161c 100%)!important;color:#ffffff!important;
+  font-size:14.5px!important;font-weight:600!important;letter-spacing:.01em;
+  box-shadow:0 12px 24px rgba(17,20,26,.28),inset 0 1.5px 0 rgba(255,255,255,.22),inset 0 -3px 0 rgba(0,0,0,.55)!important;
+}
+.auth-submit-pill:hover:not(:disabled){background:linear-gradient(180deg,#363b47 0%,#1a1d24 100%)!important;transform:translate3d(0,-1px,0)}
+.auth-submit-pill:active:not(:disabled){transform:translate3d(0,2px,0) scale(.985)}
+.auth-back-pill{
+  width:100%;height:46px!important;min-height:46px!important;margin-top:10px;
+  border-radius:9999px!important;border:1px solid #dde1ea!important;
+  background:linear-gradient(180deg,#ffffff 0%,#eef1f6 100%)!important;color:#14171c!important;
+  font-size:13.5px!important;font-weight:600!important;
+  box-shadow:0 4px 10px rgba(15,23,42,.08),inset 0 1px 0 #ffffff,inset 0 -2px 0 rgba(15,23,42,.08)!important;
+}
+.auth-back-pill:hover:not(:disabled){background:linear-gradient(180deg,#f8fafc 0%,#e5e9f0 100%)!important;transform:translate3d(0,-1px,0)}
+.auth-back-pill:active:not(:disabled){transform:translate3d(0,1.5px,0) scale(.985)}
+.auth-card .status{
+  color:#4b5563!important;text-align:center;font-size:12px;font-weight:500;
+  margin:14px 0 0;min-height:18px;line-height:1.45;
+  padding:0 4px;border-radius:10px;
+}
+.auth-card .status.is-error{
+  color:#b91c1c!important;background:#fef2f2;border:1px solid #fecaca;padding:8px 12px;
+}
+.auth-card .status.is-success{
+  color:#047857!important;background:#ecfdf5;border:1px solid #a7f3d0;padding:8px 12px;
+}
+.divider{
+  display:flex;align-items:center;gap:12px;margin:18px 0 14px;
+  color:#9ca3af!important;font-size:11.5px;font-weight:400;text-transform:none;
+}
+.divider::before,.divider::after{content:"";height:1px;flex:1;background:#e5e7eb}
+.auth-social-row{
+  display:flex;align-items:flex-start;justify-content:center;gap:38px;margin-top:4px;
+}
+.auth-social-item{
+  display:flex;flex-direction:column;align-items:center;gap:6px;
+}
+.auth-social-circle{
+  width:52px!important;height:52px!important;min-width:52px!important;min-height:52px!important;
+  padding:0!important;border-radius:9999px!important;
+  display:grid!important;place-items:center!important;
+  transition:transform .16s cubic-bezier(.22,1,.36,1);
+}
+.auth-social-circle svg{width:23px;height:23px;display:block}
+.auth-social-circle.google{
+  background:linear-gradient(180deg,#ffffff 0%,#f1f4f9 100%)!important;border:1px solid #e2e6ee!important;
+  box-shadow:0 7px 14px rgba(15,23,42,.12),inset 0 1.5px 0 #ffffff,inset 0 -2.5px 0 rgba(15,23,42,.08)!important;
+}
+.auth-social-circle.facebook{
+  background:linear-gradient(180deg,#3b8dff 0%,#1877f2 65%,#0e5bd1 100%)!important;
+  border:1px solid #4895ff!important;color:#ffffff!important;
+  box-shadow:0 8px 16px rgba(24,119,242,.3),inset 0 1.5px 0 rgba(255,255,255,.38),inset 0 -2.5px 0 rgba(7,46,120,.4)!important;
+}
+.auth-social-circle:hover:not(:disabled){transform:translate3d(0,-2px,0)!important}
+.auth-social-circle:active:not(:disabled){transform:translate3d(0,1.5px,0) scale(.95)!important}
+.auth-social-lbl{font-size:11px;font-weight:500;color:#6b7280!important}
+.auth-bottom-switch{
+  text-align:center;margin-top:18px;font-size:12.5px;color:#7c8493!important;
+}
+.auth-switch-btn{
+  background:none!important;border:0!important;box-shadow:none!important;
+  padding:2px 4px!important;min-height:auto!important;min-width:auto!important;
+  color:#14171c!important;font-size:12.5px!important;font-weight:700!important;
+}
+.auth-switch-btn:hover:not(:disabled){color:#1e6cf2!important;background:none!important;transform:none;box-shadow:none!important}
+#authScreen .field{margin-bottom:10px}
+#authScreen label{color:#4b5563!important;text-transform:none!important;font-size:11.5px;font-weight:600;margin-bottom:4px}
+#authScreen #registerForm input:not([type="checkbox"]),
+#authScreen #registerForm select,
+#authScreen #registerForm textarea{
+  background:linear-gradient(180deg,#eef1f6 0%,#f7f8fb 100%)!important;color:#14171c!important;
+  border:1.5px solid #e2e6ee!important;border-radius:16px!important;
+  padding:11px 14px!important;font-size:14px!important;
+  box-shadow:inset 0 2px 4px rgba(15,23,42,.06),inset 0 -1px 0 rgba(255,255,255,.9)!important;
+}
+#authScreen #registerForm input:focus,
+#authScreen #registerForm select:focus,
+#authScreen #registerForm textarea:focus{
+  background:#ffffff!important;border-color:#16181d!important;box-shadow:0 4px 12px rgba(17,24,39,.07)!important;
+}
 .text-button{background:none;border:none;color:var(--cyan);padding:6px 0;font-size:13px;font-weight:700;min-height:auto;min-width:auto}
-.divider{display:flex;align-items:center;gap:10px;margin:20px 0 14px;color:#8fa3c9;font-size:11px;text-transform:uppercase}
-.divider::before,.divider::after{content:"";height:1px;flex:1;background:rgba(47,140,255,.35)}
-.social-button{display:flex;align-items:center;justify-content:center;gap:10px;font-size:14px;font-weight:700;width:100%;margin-bottom:8px;border-radius:10px;padding:12px}
-.social-button svg{width:18px;height:18px;flex:none}
 .full{width:100%;margin-top:14px}
+@media(max-width:600px){
+  .auth-screen{padding:0;align-items:stretch;background:#0a0c10}
+  .auth-wrap{max-width:100%;min-height:100dvh;border-radius:0;border:0;box-shadow:none}
+  .auth-hero{padding-top:calc(16px + env(safe-area-inset-top))}
+  .auth-card{flex:1;display:flex;flex-direction:column;border-radius:32px 32px 0 0;padding:26px 22px calc(24px + env(safe-area-inset-bottom))}
+  #loginOptions{margin-top:auto}
+}
 
 .settings-row{display:flex;justify-content:space-between;align-items:center;padding:14px 0;border-bottom:1px dashed rgba(47,140,255,.2)}
 .settings-nav-btn{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;margin:6px 0!important;padding:11px 12px!important;font-size:13px!important}
@@ -694,7 +1031,7 @@ section.page:not(#page-chat)>.ct>.deco-band{margin-top:auto}
 .pin-dots{display:flex;justify-content:center;gap:10px;margin:14px 0}
 .pin-dots span{width:14px;height:14px;border-radius:50%;border:2px solid var(--cyan);background:transparent}
 .pin-dots span.on{background:var(--cyan)}
-.pin-input{width:100%;text-align:center;font-size:24px;letter-spacing:.5em!important;padding:10px}
+.pin-input{width:100%;text-align:center;font-size:24px;letter-spacing:.5em!important;padding:10px 52px}
 .pin-shake{animation:pinShake .4s}
 @keyframes pinShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
 
@@ -923,73 +1260,280 @@ body.light .time-pic-row{background:#ffffff;border-color:rgba(30,108,242,.18)}
 body.light .time-pic-row:hover{background:#eff6ff;border-color:rgba(30,108,242,.45)}
 body.light .time-pics-rep-chip{background:rgba(30,108,242,.08);color:#0f1f3d}
 
-/* ===== LIGHT THEME ONLY ===== */
-body.light{background:linear-gradient(180deg,#f3f7fc,#e4edf8)!important;color:#0f1f3d!important}
-body.light header{background:#ffffff;color:#0f1f3d;border-bottom:1px solid rgba(30,108,242,.22);box-shadow:0 2px 10px rgba(19,35,63,.06)}
-body.light header .brand,body.light .brand,body.light .brand-long{color:#0f1f3d}
-body.light nav.bottom{background:#ffffff;border-top:1px solid rgba(30,108,242,.22);box-shadow:0 -2px 10px rgba(19,35,63,.06)}
-body.light nav.bottom button{color:#4a5a78;background:transparent;border-color:transparent;box-shadow:none}
-body.light nav.bottom button.active{color:#1e6cf2;background:rgba(30,108,242,.10);border-radius:999px}
-body.light nav.bottom button.active::before{background:#1e6cf2}
-body.light .card,body.light .item,body.light .stat,body.light .tile,body.light .person,body.light table{background:#ffffff;color:#0f1f3d;border-color:rgba(30,108,242,.22);box-shadow:0 2px 10px rgba(19,35,63,.08)}
-body.light .msgr-bub,body.light .sheet,body.light #settingsMenu,body.light .toast,body.light .ticker,body.light .emoji-pop,body.light .msg-context-btn,body.light .chat-plus{background:#ffffff;color:#0f1f3d;border-color:rgba(30,108,242,.22);box-shadow:0 4px 14px rgba(19,35,63,.1)}
-body.light .sheet::before{background:#1e6cf2}
-body.light button{color:#1d4f9c;background:rgba(30,108,242,.08);border:1px solid rgba(30,108,242,.3);box-shadow:0 3px 10px rgba(19,35,63,.16)}
-body.light button:hover:not(:disabled){background:rgba(30,108,242,.15);box-shadow:0 5px 14px rgba(30,108,242,.26)}
-body.light .btn,body.light .chat-send{background:#1e6cf2;color:#ffffff;border:1px solid #1e6cf2;box-shadow:0 4px 14px rgba(30,108,242,.38)}
-body.light .btn:hover:not(:disabled){background:#2f7cff;box-shadow:0 6px 18px rgba(30,108,242,.48)}
-body.light .red{background:rgba(239,68,68,.12);color:#c81e1e;border:1px solid rgba(239,68,68,.45);box-shadow:0 3px 10px rgba(239,68,68,.2)}
-body.light .green{background:#22c55e;color:#06210f;border:0;box-shadow:0 4px 12px rgba(34,197,94,.35)}
-body.light .gray{background:#e6ecf5;color:#0f1f3d;border:1px solid rgba(30,108,242,.22);box-shadow:0 3px 8px rgba(19,35,63,.12)}
-body.light .tab,body.light .filter,body.light .chip{background:#ffffff;color:#4d6283;border:1px solid rgba(30,108,242,.22);box-shadow:0 2px 8px rgba(19,35,63,.1)}
-body.light .tab.active,body.light .filter.active,body.light .chip.active,body.light .seg button.active{background:#1e6cf2;color:#fff;border-color:#1e6cf2;box-shadow:0 4px 12px rgba(30,108,242,.35)}
-body.light .text-button,body.light .composer-btn,body.light .composer-emoji,body.light .story,body.light .info-row,body.light .thread-row,body.light .msg-context-btn{box-shadow:none;background:transparent;border-color:transparent}
-body.light .msgr-icon{background:rgba(30,108,242,.08);color:#1d5fc4;border:1px solid rgba(30,108,242,.3);box-shadow:0 3px 10px rgba(19,35,63,.14)}
-body.light input,body.light select,body.light textarea,body.light .msgr-search,body.light .composer-input,body.light .person-picker,body.light .dtr-unit-trigger{background:#ffffff;color:#0f1f3d;border:1px solid rgba(30,108,242,.22);box-shadow:none}
-body.light .dtr-unit-trigger:hover:not(:disabled){background:#f8fafc;border-color:rgba(30,108,242,.45)}
-body.light .dtr-unit-placeholder,body.light .dtr-unit-caret{color:#4a5a78}
-body.light .dtr-unit-chip{background:rgba(30,108,242,.12);border-color:rgba(30,108,242,.38);color:#0f1f3d}
-body.light .dtr-unit-chip-x{background:rgba(15,31,61,.16);color:#0f1f3d}
+/* ===== UNIFIED LOGIN SESSION STYLE (OBSIDIAN HERO TOP + CURVED WHITE 3D CERAMIC SHEET) ===== */
+body.light{
+  background:radial-gradient(900px 520px at 50% -8%,#242938 0%,#12141b 48%,#090a0e 100%)!important;
+  color:#14171c!important;
+}
+body.light header{
+  background:linear-gradient(180deg,#1e212a 0%,#11131a 68%,#0a0c10 100%);
+  color:#ffffff;
+  border-bottom:1px solid rgba(255,255,255,.08);
+  box-shadow:0 8px 22px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.12);
+}
+body.light header .brand,body.light .brand,body.light .brand-long{color:#ffffff}
+body.light #app{
+  background:linear-gradient(180deg,#181b24 0%,#0a0c10 180px);
+}
+body.light .ticker{
+  background:linear-gradient(180deg,#11131a 0%,#0a0c10 100%);
+  color:rgba(229,231,235,.85);
+  border:0;
+  box-shadow:none;
+}
+body.light .ticker span{color:rgba(243,244,246,.9)}
+body.light main{
+  background:linear-gradient(180deg,#ffffff 0%,#f7f9fc 100%)!important;
+  color:#14171c;
+  border-top:1px solid rgba(255,255,255,.95);
+  box-shadow:0 -14px 36px rgba(0,0,0,.42),inset 0 2px 0 #ffffff;
+}
+body.light nav.bottom{
+  background:linear-gradient(180deg,#ffffff 0%,#f6f8fb 100%);
+  border-top:1px solid #e4e7ee;
+  box-shadow:0 -10px 28px rgba(15,23,42,.1),inset 0 1px 0 #ffffff;
+}
+body.light nav.bottom::after{background:rgba(22,24,29,.18)}
+body.light nav.bottom button{color:#6b7280;background:transparent;border-color:transparent;box-shadow:none}
+body.light nav.bottom button:hover:not(:disabled){background:#f1f4f9;color:#14171c}
+body.light nav.bottom button.active{
+  color:#ffffff;
+  background:linear-gradient(180deg,#2c303a 0%,#14161c 100%);
+  border-radius:9999px;
+  box-shadow:0 8px 18px rgba(17,20,26,.28),inset 0 1.5px 0 rgba(255,255,255,.22),inset 0 -2px 0 rgba(0,0,0,.48);
+}
+body.light .card,body.light .item,body.light .stat,body.light .tile,body.light .person,body.light table{
+  background:linear-gradient(180deg,#ffffff 0%,#f7f9fc 100%);
+  color:#14171c;
+  border:1px solid #e4e7ee;
+  border-radius:20px;
+  box-shadow:0 8px 22px rgba(15,23,42,.06),inset 0 1px 0 #ffffff,inset 0 -2px 0 rgba(15,23,42,.04);
+}
+body.light .card:hover,body.light .item:hover,body.light .stat:hover,body.light .tile:hover,body.light .person:hover{
+  border-color:#cbd5e1;
+}
+body.light .sheet,body.light #settingsMenu,body.light .toast,body.light .emoji-pop,body.light .chat-plus,body.light #messageContextMenu,body.light .dialog .card{
+  background:linear-gradient(180deg,#ffffff 0%,#f8fafc 100%);
+  color:#14171c;
+  border:1px solid #e2e6ee;
+  box-shadow:0 20px 50px rgba(15,23,42,.22),inset 0 1.5px 0 #ffffff;
+}
+body.light #settingsMenu{border-radius:22px}
+body.light .sheet{border-radius:28px 28px 0 0}
+body.light .sheet::before{background:#16181d}
+body.light .toast{
+  background:linear-gradient(180deg,#2c303a 0%,#14161c 100%);
+  color:#ffffff;border:1px solid rgba(255,255,255,.16);border-radius:9999px;
+  box-shadow:0 12px 30px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.2);
+}
+body.light .msg-context-btn{background:transparent;color:#14171c;border-color:#e5e7eb}
+body.light .msg-reactions{background:#f3f5f9;border-color:#e5e7eb}
+body.light .msgr-bub{background:#edeff4;color:#14171c;border:1px solid #e2e6ee;box-shadow:0 2px 6px rgba(15,23,42,.05)}
+body.light .msgr-row.mine .msgr-bub{background:linear-gradient(180deg,#2c303a 0%,#14161c 100%);color:#ffffff;border-color:transparent;box-shadow:0 6px 14px rgba(17,20,26,.22)}
+body.light button{
+  color:#14171c;
+  background:linear-gradient(180deg,#ffffff 0%,#eef1f6 100%);
+  border:1px solid #dde1ea;border-radius:9999px;
+  box-shadow:0 4px 10px rgba(15,23,42,.08),inset 0 1px 0 #ffffff,inset 0 -2px 0 rgba(15,23,42,.07);
+}
+body.light button:hover:not(:disabled){background:linear-gradient(180deg,#f8fafc 0%,#e5e9f0 100%)}
+body.light .btn,body.light .chat-send{
+  background:linear-gradient(180deg,#2c303a 0%,#14161c 100%);color:#ffffff;border:1px solid #2b2f3a;
+  box-shadow:0 10px 22px rgba(17,20,26,.26),inset 0 1.5px 0 rgba(255,255,255,.22),inset 0 -3px 0 rgba(0,0,0,.52);
+}
+body.light .btn:hover:not(:disabled),body.light .chat-send:hover:not(:disabled){background:linear-gradient(180deg,#363b47 0%,#1a1d24 100%)}
+body.light .red{
+  background:linear-gradient(180deg,#fef2f2 0%,#fee2e2 100%);color:#b91c1c;border:1px solid #fca5a5;
+  box-shadow:0 4px 10px rgba(185,28,28,.12),inset 0 1px 0 #ffffff,inset 0 -2px 0 rgba(185,28,28,.14);
+}
+body.light .green{
+  background:linear-gradient(180deg,#4ade80 0%,#16a34a 100%);color:#052e16;border:1px solid #22c55e;
+  box-shadow:0 6px 14px rgba(22,163,74,.28),inset 0 1.5px 0 rgba(255,255,255,.45),inset 0 -2.5px 0 rgba(5,46,22,.28);
+}
+body.light .gray{
+  background:linear-gradient(180deg,#ffffff 0%,#eef1f6 100%);color:#14171c;border:1px solid #dde1ea;
+  box-shadow:0 4px 10px rgba(15,23,42,.08),inset 0 1px 0 #ffffff,inset 0 -2px 0 rgba(15,23,42,.07);
+}
+body.light .tab,body.light .filter,body.light .chip{
+  background:linear-gradient(180deg,#ffffff 0%,#eef1f6 100%);color:#4b5563;border:1px solid #dde1ea;border-radius:9999px;
+  box-shadow:0 3px 8px rgba(15,23,42,.06),inset 0 1px 0 #ffffff,inset 0 -1.5px 0 rgba(15,23,42,.05);
+}
+body.light .tab.active,body.light .filter.active,body.light .chip.active,body.light .seg button.active{
+  background:linear-gradient(180deg,#2c303a 0%,#14161c 100%)!important;color:#ffffff!important;border-color:#2b2f3a!important;
+  box-shadow:0 8px 16px rgba(17,20,26,.24),inset 0 1.5px 0 rgba(255,255,255,.22),inset 0 -2px 0 rgba(0,0,0,.48)!important;
+}
+body.light .pw-eye-btn{
+  background:linear-gradient(180deg,#2d313d 0%,#12141a 100%)!important;color:#ffffff!important;border-color:rgba(255,255,255,.12)!important;
+  box-shadow:0 5px 12px rgba(17,20,26,.28),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -2px 0 rgba(0,0,0,.5)!important;
+}
+body.light .text-button,body.light .composer-btn,body.light .composer-emoji,body.light .story,body.light .info-row,body.light .thread-row,body.light .msg-context-btn{box-shadow:none;background:transparent;border-color:transparent;color:#14171c}
+body.light .msgr-icon{
+  background:linear-gradient(180deg,#ffffff 0%,#eef1f6 100%);color:#14171c;border:1px solid #dde1ea;
+  box-shadow:0 4px 10px rgba(15,23,42,.09),inset 0 1px 0 #ffffff,inset 0 -2px 0 rgba(15,23,42,.06);
+}
+body.light input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+body.light select,
+body.light textarea,
+body.light .msgr-search,
+body.light .composer-input,
+body.light .person-picker,
+body.light .dtr-unit-trigger{
+  background:linear-gradient(180deg,#edeff4 0%,#f5f7fa 100%);
+  color:#14171c;
+  border:1.5px solid #e4e7ee;
+  border-radius:16px;
+  box-shadow:inset 0 2px 5px rgba(15,23,42,.07),inset 0 -1px 0 rgba(255,255,255,.95);
+}
+body.light .msgr-search,body.light .composer-input{border-radius:9999px}
+body.light .msgr-search input,body.light .composer-input input{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important}
+body.light input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+body.light select:focus,
+body.light textarea:focus,
+body.light .msgr-search:focus-within,
+body.light .composer-input:focus-within,
+body.light .dtr-unit-trigger.open{
+  background:#ffffff;border-color:#16181d;
+  box-shadow:0 8px 18px rgba(17,24,39,.09),inset 0 1px 2px rgba(15,23,42,.04);
+}
+body.light .dtr-unit-trigger:hover:not(:disabled){background:#ffffff;border-color:#9ca3af}
+body.light .dtr-unit-placeholder,body.light .dtr-unit-caret{color:#6b7280}
+body.light .dtr-unit-chip{background:#16181d;border-color:#16181d;color:#ffffff}
+body.light .dtr-unit-chip-x{background:rgba(255,255,255,.2);color:#ffffff}
 body.light .dtr-unit-count{background:rgba(22,163,74,.14);border-color:rgba(22,163,74,.4);color:#15803d}
-body.light .dtr-unit-panel{background:#ffffff;border-color:rgba(30,108,242,.28);box-shadow:0 12px 28px rgba(19,35,63,.16)}
-body.light .dtr-unit-option{color:#0f1f3d}
-body.light .dtr-unit-option:hover{background:rgba(30,108,242,.08)}
-body.light .dtr-unit-option.is-checked{background:rgba(30,108,242,.14);border-color:rgba(30,108,242,.36)}
-body.light input::placeholder,body.light textarea::placeholder{color:#4a5a78}
-body.light label{color:#4a5a78}
-body.light .muted,body.light .stat span,body.light .thread-preview,body.light .thread-time,body.light .msgr-time,body.light .chat-head small,body.light .story small{color:#4a5a78}
-body.light h1,body.light h2,body.light h3,body.light .title,body.light .msgr-title,body.light .sheet h2,body.light .info-head h2,body.light .auth-card h2{color:#0f1f3d}
-body.light .stat strong{color:#1e6cf2}
-body.light .tile{color:#13233f}
-body.light .app-icon-label{color:#0f1f3d}
-body.light .app-count-badge{border-color:#f3f7fc}
-body.light .app-squircle{box-shadow:0 5px 12px rgba(19,35,63,.22),inset 0 1px 0 rgba(255,255,255,.45)}
-body.light th{background:rgba(30,108,242,.10);color:#4a5a78}
-body.light td{color:#0f1f3d}
-body.light .msgr-row.mine .msgr-bub{background:#1e6cf2;color:#ffffff;border-color:transparent}
-body.light .badge,body.light .badge-role{background:rgba(30,108,242,.10);border:1px solid rgba(30,108,242,.22);color:#1e6cf2}
-body.light .avatar{background:#1e6cf2;color:#ffffff}
-body.light .photo{border:2px solid rgba(30,108,242,.35)}
-body.light .ticker span{color:#0f1f3d}
-body.light .warn{background:rgba(245,166,35,.12);color:#8a5a00;border-color:rgba(245,166,35,.5)}
+body.light .dtr-unit-panel{background:#ffffff;border-color:#dde1ea;box-shadow:0 16px 36px rgba(15,23,42,.16)}
+body.light .dtr-unit-option{color:#14171c}
+body.light .dtr-unit-option:hover{background:#f3f5f9}
+body.light .dtr-unit-option.is-checked{background:#edeff4;border-color:#16181d}
+body.light input::placeholder,body.light textarea::placeholder{color:#9ca3af}
+body.light label{color:#4b5563;text-transform:none}
+body.light .muted,body.light .stat span,body.light .thread-preview,body.light .thread-time,body.light .msgr-time,body.light .chat-head small,body.light .story small{color:#6b7280}
+body.light h1,body.light h2,body.light h3,body.light .title,body.light .msgr-title,body.light .sheet h2,body.light .info-head h2,body.light .auth-card h2,body.light #settingsMenu h2{color:#14171c!important;text-transform:none!important;letter-spacing:-.02em}
+body.light .stat strong{color:#14171c}
+body.light .tile{color:#14171c}
+body.light .app-icon-label{color:#14171c}
+body.light .app-count-badge{border-color:#ffffff}
+body.light .app-squircle{box-shadow:0 10px 18px -5px rgba(15,23,42,.26),0 2px 6px rgba(15,23,42,.14),inset 0 1.5px 1.5px rgba(255,255,255,.78),inset 0 -3px 6px rgba(0,0,0,.22)}
+body.light th{background:#edeff4;color:#4b5563;border-color:#e2e6ee}
+body.light td{color:#14171c;border-color:#e4e7ee}
+body.light .badge,body.light .badge-role{background:#edeff4;border:1px solid #d5dae5;color:#14171c}
+body.light .avatar{background:linear-gradient(180deg,#2c303a 0%,#14161c 100%);color:#ffffff;border-color:#e2e6ee}
+body.light .photo{border:2px solid #e2e6ee}
+body.light .warn{background:#fffbeb;color:#92400e;border-color:#fcd34d}
 body.light .deco-band{filter:saturate(.95)}
-body.light .settings-subpanel{background:rgba(30,108,242,.04)}
-body.light #liveClock{color:#0f1f3d}
-body.light #liveWeather{color:#1e6cf2}
-body.light .site-thumb-empty{background:rgba(30,108,242,.06);border-color:rgba(30,108,242,.3);color:#4a5a78}
-body.light .site-dist-badge{background:rgba(22,163,74,.12);border-color:rgba(22,163,74,.4);color:#15803d}
-body.light .site-dist-badge.muted-dist{background:rgba(30,108,242,.08);border-color:rgba(30,108,242,.26);color:#1d4f9c}
-body.light .site-map-search-results{background:#ffffff;border-color:rgba(30,108,242,.26);box-shadow:0 10px 24px rgba(19,35,63,.16)}
-body.light .site-map-search-item{color:#0f1f3d;border-bottom-color:rgba(30,108,242,.12)}
-body.light .site-map-search-item:hover{background:rgba(30,108,242,.08)}
-body.light .site-map-layer-toggle{background:rgba(255,255,255,.94);border-color:rgba(30,108,242,.28)}
-body.light .site-map-layer-toggle button{color:#1d4f9c}
-body.light .site-map-layer-toggle button.active{background:#1e6cf2;color:#ffffff}
-body.light .add-site-pin-map{background:#e6ecf5;border-color:rgba(30,108,242,.28)}
+body.light .settings-subpanel{background:#f5f7fa;border-color:#e4e7ee}
+body.light #settingsMenu h3{color:#4b5563}
+body.light #liveClock{color:#14171c}
+body.light #liveWeather{color:#374151}
+body.light .site-thumb-empty{background:#f3f5f9;border-color:#cbd5e1;color:#6b7280}
+body.light .site-dist-badge{background:#ecfdf5;border-color:#86efac;color:#15803d}
+body.light .site-dist-badge.muted-dist{background:#edeff4;border-color:#d5dae5;color:#374151}
+body.light .site-map-search-results{background:#ffffff;border-color:#dde1ea;box-shadow:0 12px 28px rgba(15,23,42,.16)}
+body.light .site-map-search-item{color:#14171c;border-bottom-color:#edf0f5}
+body.light .site-map-search-item:hover{background:#f3f5f9}
+body.light .site-map-layer-toggle{background:rgba(255,255,255,.96);border-color:#dde1ea}
+body.light .site-map-layer-toggle button{color:#374151}
+body.light .site-map-layer-toggle button.active{background:#16181d;color:#ffffff;border-color:#16181d}
+body.light .add-site-pin-map{background:#edeff4;border-color:#dde1ea}
 body.light .timemark-dist-warn{background:#fef2f2;border-color:#dc2626;color:#991b1b}
+body.light .seg{border-color:#dde1ea;box-shadow:0 3px 8px rgba(15,23,42,.08)}
+body.light #pmsChecklistPanel:not(.hidden){background:#f7f9fc;color:#14171c}
+body.light #pmsRecordOverlay:not(.hidden){background:rgba(10,12,16,.78)}
+body.light .person-group-title{color:#14171c;border-bottom-color:#e4e7ee}
+body.light .info-label{color:#374151}
+body.light .info-row{border-bottom-color:#e5e7eb}
+body.light .pv-row,body.light .settings-row{border-bottom-color:#e5e7eb}
+body.light .app-drawer-swipe-bar{
+  background:linear-gradient(180deg,#ffffff 0%,#eef1f6 100%);
+  border:1px solid #dde1ea;color:#14171c;
+  box-shadow:0 6px 16px rgba(15,23,42,.07),inset 0 1px 0 #ffffff;
+}
+body.light .app-drawer-swipe-pill{background:#16181d}
+body.light .app-drawer-swipe-txt{color:#14171c}
+body.light .app-drawer-sheet{
+  background:linear-gradient(180deg,#ffffff 0%,#f7f9fc 100%);
+  border-color:#e2e6ee;color:#14171c;
+}
+body.light .app-drawer-handle{background:#cbd5e1}
+body.light .app-drawer-swipe-cue{
+  background:linear-gradient(180deg,#2c303a 0%,#14161c 100%);
+  color:#ffffff;border-color:rgba(255,255,255,.16);
+}
+body.light .android-install-banner{
+  background:linear-gradient(180deg,#1e212a 0%,#11131a 100%);
+  border-color:rgba(255,255,255,.16);
+}
+body.light .android-sheet-card{
+  background:linear-gradient(180deg,#ffffff 0%,#f7f9fc 100%)!important;
+  color:#14171c!important;border-color:#e4e7ee!important;
+}
+body.light .android-sheet-card h2,body.light .android-sheet-card b{color:#14171c}
+body.light .android-feature-tile{background:#edeff4;border-color:#e2e6ee;color:#14171c}
+body.light .android-sheet-handle{background:#cbd5e1}
 
-/* ===== FONT FAMILY, WEIGHT & ALL FONT STYLES ===== */
-html,body{font-family:var(--app-font,'Inter',system-ui,-apple-system,'Segoe UI',sans-serif)!important}
+/* Theme-Aware Callout, Geofence, Unit & Status Classes (High Contrast Light + Dark) */
+.soft-callout{
+  padding:9px 12px;border-radius:14px;font-size:12.5px;
+  background:rgba(47,140,255,.12);border:1px solid rgba(96,165,250,.28);color:#e5e7eb;
+}
+.soft-callout-success{
+  padding:9px 12px;border-radius:14px;font-size:12.5px;
+  background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.38);color:#bbf7d0;
+}
+body.light .soft-callout{
+  background:#f3f5f9;border:1px solid #e2e6ee;color:#14171c;
+}
+body.light .soft-callout-success{
+  background:#ecfdf5;border:1px solid #86efac;color:#14532d;
+}
+.geofence-alert-far{
+  border-color:rgba(239,68,68,.55)!important;
+  background:linear-gradient(180deg,rgba(127,29,29,.42),rgba(18,20,28,.96))!important;
+  color:#fee2e2!important;
+}
+.geofence-alert-far .geofence-alert-title{font-weight:800;color:#fca5a5}
+.geofence-alert-ok{border-color:rgba(34,197,94,.45)!important}
+body.light .geofence-alert-far{
+  border-color:#fca5a5!important;
+  background:linear-gradient(180deg,#fef2f2 0%,#fee2e2 100%)!important;
+  color:#7f1d1d!important;
+}
+body.light .geofence-alert-far .geofence-alert-title{color:#b91c1c}
+body.light .geofence-alert-ok{
+  border-color:#86efac!important;
+  background:linear-gradient(180deg,#f0fdf4 0%,#dcfce7 100%)!important;
+  color:#14532d!important;
+}
+.floor-group-block{margin:10px 0 8px;padding:8px 0 4px 10px;border-top:1px solid rgba(255,255,255,.1)}
+body.light .floor-group-block{border-top:1px solid #e5e7eb}
+.unit-item-selected{border:1.5px solid #60a5fa!important;background:rgba(47,140,255,.14)!important}
+body.light .unit-item-selected{border:1.5px solid #16181d!important;background:#edeff4!important}
+.badge-up{background:rgba(16,185,129,.18)!important;color:#34d399!important;border-color:rgba(16,185,129,.42)!important;font-weight:700}
+.badge-down{background:rgba(245,166,35,.18)!important;color:#fbbf24!important;border-color:rgba(245,166,35,.42)!important;font-weight:700}
+.badge-danger{background:rgba(239,68,68,.2)!important;color:#fca5a5!important;border-color:rgba(239,68,68,.5)!important;font-weight:700}
+.badge-pms{background:rgba(56,189,248,.16)!important;color:#7dd3fc!important;border-color:rgba(56,189,248,.42)!important}
+body.light .badge-up{background:#ecfdf5!important;color:#047857!important;border-color:#86efac!important}
+body.light .badge-down{background:#fffbeb!important;color:#b45309!important;border-color:#fcd34d!important}
+body.light .badge-danger{background:#fef2f2!important;color:#b91c1c!important;border-color:#fca5a5!important}
+body.light .badge-pms{background:#eff6ff!important;color:#1d4ed8!important;border-color:#93c5fd!important}
+.time-chip-in{color:#86efac;font-weight:800}
+.time-chip-out{color:#fca5a5;font-weight:800}
+body.light .time-chip-in{color:#15803d}
+body.light .time-chip-out{color:#b91c1c}
+.travel-badge-confirmed{background:rgba(34,197,94,.2)!important;color:#86efac!important;border-color:rgba(34,197,94,.5)!important}
+.travel-badge-completed{background:rgba(56,189,248,.2)!important;color:#7dd3fc!important;border-color:rgba(56,189,248,.5)!important}
+.travel-badge-cancelled{background:rgba(239,68,68,.2)!important;color:#fca5a5!important;border-color:rgba(239,68,68,.5)!important}
+.travel-badge-pending{background:rgba(245,158,11,.2)!important;color:#fde68a!important;border-color:rgba(245,158,11,.5)!important}
+body.light .travel-badge-confirmed{background:#ecfdf5!important;color:#15803d!important;border-color:#86efac!important}
+body.light .travel-badge-completed{background:#eff6ff!important;color:#1d4ed8!important;border-color:#93c5fd!important}
+body.light .travel-badge-cancelled{background:#fef2f2!important;color:#b91c1c!important;border-color:#fca5a5!important}
+body.light .travel-badge-pending{background:#fffbeb!important;color:#92400e!important;border-color:#fcd34d!important}
+body.light .payroll-cycle-box{background:#ffffff;border-color:#e2e6ee}
+body.light .payroll-cycle-box.is-active{background:#f0fdf4;border-color:#16a34a}
+body.light .time-pics-emp-card{background:#ffffff;border-color:#e2e6ee}
+body.light .time-pics-col{background:#f7f9fc;border-color:#e2e6ee}
+body.light .time-pic-row{background:#ffffff;border-color:#e4e7ee}
+body.light .time-pic-row:hover{background:#f3f5f9;border-color:#16181d}
+body.light .time-pics-rep-chip{background:#edeff4;border-color:#d5dae5;color:#14171c}
 body *:not(svg):not(svg *){font-family:inherit!important}
 body.fw-light,body.fw-light *:not(svg):not(svg *){font-weight:300!important}
 body.fw-regular,body.fw-regular *:not(svg):not(svg *){font-weight:400!important}
@@ -1388,35 +1932,40 @@ body[data-atmos="off"] #appAmbientBg *::after,
 body[data-atmos="off"] #appAmbientBg *,
 body.atmos-paused #appAmbientBg *::before,
 body.atmos-paused #appAmbientBg *::after,
-body.atmos-paused #appAmbientBg *{animation-play-state:paused!important}
+body.atmos-paused #appAmbientBg *,
+body:has(#mainSplash:not(.hidden)) #appAmbientBg *::before,
+body:has(#mainSplash:not(.hidden)) #appAmbientBg *::after,
+body:has(#mainSplash:not(.hidden)) #appAmbientBg *,
+body:has(#authScreen:not(.hidden)) #appAmbientBg *::before,
+body:has(#authScreen:not(.hidden)) #appAmbientBg *::after,
+body:has(#authScreen:not(.hidden)) #appAmbientBg *{animation-play-state:paused!important}
 
-/* Ultra-fast translucent surfaces (no per-card backdrop-filter blur lag during scrolling) */
+/* Ultra-fast surface harmony (keeps ceramic sheet crisp and dark obsidian deep) */
 body:not([data-atmos="off"]):not(.light) .card{
-  background:linear-gradient(180deg,rgba(12,26,54,.92),rgba(8,19,40,.94));
+  background:linear-gradient(180deg,rgba(26,30,40,.94),rgba(16,19,26,.96));
 }
 body:not([data-atmos="off"]):not(.light) .item,
 body:not([data-atmos="off"]):not(.light) .stat,
 body:not([data-atmos="off"]):not(.light) .tile,
 body:not([data-atmos="off"]):not(.light) .person{
-  background:linear-gradient(180deg,rgba(12,26,54,.9),rgba(8,19,40,.92));
+  background:linear-gradient(180deg,rgba(26,30,40,.92),rgba(16,19,26,.94));
 }
-body.light:not([data-atmos="off"]) .card{
-  background:rgba(255,255,255,.94);
-}
+body.light:not([data-atmos="off"]) .card,
 body.light:not([data-atmos="off"]) .item,
 body.light:not([data-atmos="off"]) .stat,
 body.light:not([data-atmos="off"]) .tile,
 body.light:not([data-atmos="off"]) .person{
-  background:rgba(255,255,255,.96);
+  background:linear-gradient(180deg,#ffffff 0%,#f7f9fc 100%);
 }
 .item,.person,.card{contain:layout style}
-body:not([data-atmos="off"]){background:transparent!important}
+body:not([data-atmos="off"]):not(.light){background:transparent!important}
+body.light:not([data-atmos="off"]){background:radial-gradient(900px 520px at 50% -8%,#242938 0%,#12141b 48%,#090a0e 100%)!important}
 .atmos-pill{
   display:inline-flex;align-items:center;gap:5px;margin-top:6px;padding:3px 10px;
   border-radius:999px;font-size:11.5px;font-weight:700;
   background:rgba(47,140,255,.16);border:1px solid rgba(125,211,252,.35);color:#bae6fd;
 }
-body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,242,.28);color:#1d4ed8}
+body.light .atmos-pill{background:#edeff4;border-color:#d5dae5;color:#14171c}
 
 @keyframes ambientPulse{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(1.07);opacity:1}}
 @keyframes ambientDrift{0%{transform:translate3d(-2%,0,0) scale(1)}100%{transform:translate3d(2%,2%,0) scale(1.05)}}
@@ -1721,58 +2270,133 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
 
 <section id="authScreen" class="auth-screen">
   <div class="auth-wrap">
-    <div class="auth-brand">
-      <div class="auth-logo"><span class="logo-wrap"><svg viewBox="0 0 356 196" role="img" aria-label="EESI Elevators"><use href="#eesiLogo"/></svg><span class="logo-deco" aria-hidden="true"></span></span></div>
-      <div>
-        <div class="auth-brand-name">EESI ELEVATORS</div>
-        <div class="auth-brand-sub">Operations console</div>
+    <div class="auth-hero">
+      <div class="auth-topbar">
+        <button id="authBackBtn" class="auth-circle-nav is-muted" type="button" aria-label="Back to Sign In">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+        </button>
+        <span id="authModeTitle" class="auth-topbar-title">Sign In</span>
+        <button id="authSupportBtn" class="auth-circle-nav" type="button" aria-label="Portal help and connection status" title="Connection &amp; account help">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+        </button>
+      </div>
+      <h1 id="authHeroHeadline" class="auth-hero-headline">Access your field operations today</h1>
+      <div class="auth-hero-showcase">
+        <div class="auth-hero-logo-wrap" role="img" aria-label="EESI Elevators 3D Logo">
+          <div class="auth-hero-logo-stack">
+            <svg class="auth-hero-logo-layer depth-3" viewBox="0 0 356 196" aria-hidden="true"><use href="#eesiLogo4k"/></svg>
+            <svg class="auth-hero-logo-layer depth-2" viewBox="0 0 356 196" aria-hidden="true"><use href="#eesiLogo4k"/></svg>
+            <svg class="auth-hero-logo-layer depth-1" viewBox="0 0 356 196" aria-hidden="true"><use href="#eesiLogo4k"/></svg>
+            <svg class="auth-hero-logo-layer face" viewBox="0 0 356 196" aria-hidden="true"><use href="#eesiLogo4k"/></svg>
+            <div class="auth-hero-sheen" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="auth-hero-pedestal" aria-hidden="true"></div>
+        <div class="auth-hero-caption">EESI Elevators · Operations Console</div>
       </div>
     </div>
+
     <div class="auth-card">
       <form id="loginForm">
-        <h2>Sign in</h2>
-        <p class="lede">Use your approved company account.</p>
-        <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required></div>
-        <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
-        <button id="loginButton" class="btn full" type="submit">Log in</button>
-      </form>
-      <form id="registerForm" class="hidden">
-        <h2>Register</h2>
-        <p class="lede">Registration requires administrator approval.</p>
-        <div class="field"><label for="regName">Full name</label><input id="regName" autocomplete="name" required></div>
-        <div class="field"><label for="regId">ID No.</label><input id="regId"></div>
-        <div class="field"><label for="regAddress">Address</label><textarea id="regAddress"></textarea></div>
-        <div class="field"><label for="regTeam">Team</label><input id="regTeam"></div>
-        <div class="field"><label for="regPhone">Contact / cellphone</label><input id="regPhone" type="tel" autocomplete="tel"></div>
-        <div class="field"><label for="regArea">Area / Region</label><select id="regArea" required><option value="">Select area</option><option>Visayas</option><option>Luzon</option><option>Mindanao</option></select></div>
-        <div class="field"><label for="regEmail">Email</label><input id="regEmail" type="email" autocomplete="email" required></div>
-        <div class="field"><label for="regPassword">Password</label><input id="regPassword" type="password" minlength="8" autocomplete="new-password" required></div>
-        <div class="field"><label for="regRole">Designation</label><select id="regRole" required><option value="employee" selected>Employee</option></select></div>
-        <button id="registerButton" class="btn full" type="submit">Submit registration</button>
-        <button id="backLoginButton" class="gray full" type="button">Back to log in</button>
-      </form>
-      <form id="resetForm" class="hidden">
-        <h2>Choose a new password</h2>
-        <p class="lede">Enter a new password for your account.</p>
-        <div class="field"><label for="newPassword">New password</label><input id="newPassword" type="password" minlength="8" autocomplete="new-password" required></div>
-        <button class="btn full" type="submit">Update password</button>
-        <button id="resetBackButton" class="gray full" type="button">Back to log in</button>
-      </form>
-      <div id="loginOptions">
-        <div class="auth-links">
-          <button id="forgotButton" class="text-button" type="button">Forgot password?</button>
-          <button id="showRegisterButton" class="text-button" type="button">Register</button>
+        <div class="auth-sheet-head">
+          <div>
+            <h2>Welcome Back</h2>
+          </div>
+          <span class="auth-portal-tag">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2 14.9 8.6 22 9.3l-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 9.3l7.1-.7z"/></svg>
+            EESI Ops
+          </span>
         </div>
+        <p class="lede">Sign in to view schedules, DTR logs, and field reports.</p>
+        <div class="auth-pill-field">
+          <span class="auth-input-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+          </span>
+          <input id="email" type="email" autocomplete="username" placeholder="Email address" aria-label="Email address" required>
+        </div>
+        <div class="auth-pill-field">
+          <span class="auth-input-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </span>
+          <input id="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>
+          <button id="togglePasswordBtn" class="auth-eye-btn" type="button" aria-label="Show password" aria-pressed="false">
+            <svg id="togglePasswordIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <div class="auth-remember-row">
+          <label class="auth-remember" for="rememberMeCheck">
+            <input id="rememberMeCheck" type="checkbox">
+            <span>Remember me</span>
+          </label>
+          <button id="forgotButton" class="auth-forgot-link" type="button">Forgot Password?</button>
+        </div>
+        <button id="loginButton" class="auth-submit-pill" type="submit">Sign In</button>
+      </form>
+
+      <form id="registerForm" class="hidden">
+        <h2>Create Account</h2>
+        <p class="lede">Registration requires administrator approval before signing in.</p>
+        <div class="field"><label for="regName">Full name</label><input id="regName" autocomplete="name" placeholder="Juan Dela Cruz" required></div>
+        <div class="field"><label for="regId">ID No.</label><input id="regId" placeholder="Optional employee ID"></div>
+        <div class="field"><label for="regAddress">Address</label><textarea id="regAddress" placeholder="Street, city / province"></textarea></div>
+        <div class="field"><label for="regTeam">Team</label><input id="regTeam" placeholder="e.g. Service Team A"></div>
+        <div class="field"><label for="regPhone">Contact / cellphone</label><input id="regPhone" type="tel" autocomplete="tel" placeholder="09XX XXX XXXX"></div>
+        <div class="field"><label for="regArea">Area / Region</label><select id="regArea" required><option value="">Select area</option><option>Visayas</option><option>Luzon</option><option>Mindanao</option></select></div>
+        <div class="field"><label for="regEmail">Email</label><input id="regEmail" type="email" autocomplete="email" placeholder="name@company.com" required></div>
+        <div class="field">
+          <label for="regPassword">Password</label>
+          <div class="auth-pill-field" style="margin-bottom:0;">
+            <span class="auth-input-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </span>
+            <input id="regPassword" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required style="border:0!important;background:transparent!important;border-radius:0!important;padding:0 6px 0 0!important;">
+            <button id="toggleRegPasswordBtn" class="auth-eye-btn" type="button" aria-label="Show password" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="field"><label for="regRole">Designation</label><select id="regRole" required><option value="employee" selected>Employee</option></select></div>
+        <button id="registerButton" class="auth-submit-pill" type="submit" style="margin-top:8px;">Submit Registration</button>
+        <button id="backLoginButton" class="auth-back-pill" type="button">Back to Sign In</button>
+      </form>
+
+      <form id="resetForm" class="hidden">
+        <h2>Reset Password</h2>
+        <p class="lede">Enter a new password for your approved account.</p>
+        <div class="auth-pill-field">
+          <span class="auth-input-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </span>
+          <input id="newPassword" type="password" minlength="8" autocomplete="new-password" placeholder="New password (min. 8 chars)" aria-label="New password" required>
+          <button id="toggleNewPasswordBtn" class="auth-eye-btn" type="button" aria-label="Show password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <button class="auth-submit-pill" type="submit">Update Password</button>
+        <button id="resetBackButton" class="auth-back-pill" type="button">Back to Sign In</button>
+      </form>
+
+      <div id="loginOptions">
         <div class="divider">or continue with</div>
-        <button id="googleButton" class="social-button" type="button">
-          <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5h6.6c3.9-3.6 6.1-8.8 6.1-14.9z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.8l-6.6-5c-1.8 1.2-4 2-6.9 2-5.3 0-9.8-3.6-11.4-8.5H5.8v5.2A20 20 0 0 0 24 44z"/><path fill="#FBBC05" d="M12.6 27.7a12 12 0 0 1 0-7.4v-5.2H5.8a20 20 0 0 0 0 17.8l6.8-5.2z"/><path fill="#EA4335" d="M24 11.8c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 5.8 29.5 4 24 4A20 20 0 0 0 5.8 15.1l6.8 5.2c1.6-4.9 6.1-8.5 11.4-8.5z"/></svg>
-          Continue with Google
-        </button>
-        <button id="facebookButton" class="social-button" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#1877F2" d="M24 12a12 12 0 1 0-13.875 11.85v-8.38H7.078V12h3.047V9.356c0-3.007 1.791-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953h-1.513c-1.49 0-1.954.925-1.954 1.874V12h3.328l-.532 3.47h-2.796v8.38A12.002 12.002 0 0 0 24 12"/></svg>
-          Continue with Facebook
-        </button>
+        <div class="auth-social-row">
+          <div class="auth-social-item">
+            <button id="googleButton" class="auth-social-circle google" type="button" aria-label="Continue with Google">
+              <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5h6.6c3.9-3.6 6.1-8.8 6.1-14.9z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.8l-6.6-5c-1.8 1.2-4 2-6.9 2-5.3 0-9.8-3.6-11.4-8.5H5.8v5.2A20 20 0 0 0 24 44z"/><path fill="#FBBC05" d="M12.6 27.7a12 12 0 0 1 0-7.4v-5.2H5.8a20 20 0 0 0 0 17.8l6.8-5.2z"/><path fill="#EA4335" d="M24 11.8c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 5.8 29.5 4 24 4A20 20 0 0 0 5.8 15.1l6.8 5.2c1.6-4.9 6.1-8.5 11.4-8.5z"/></svg>
+            </button>
+            <span class="auth-social-lbl">Google</span>
+          </div>
+          <div class="auth-social-item">
+            <button id="facebookButton" class="auth-social-circle facebook" type="button" aria-label="Continue with Facebook">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.87.24-1.46 1.49-1.46h1.59V4.45c-.28-.04-1.22-.12-2.32-.12-2.3 0-3.87 1.4-3.87 3.97v2.2H7.8v3h2.59V21h3.11Z"/></svg>
+            </button>
+            <span class="auth-social-lbl">Facebook</span>
+          </div>
+        </div>
+        <div class="auth-bottom-switch">
+          Don&apos;t have an account? <button id="showRegisterButton" class="auth-switch-btn" type="button">Sign Up</button>
+        </div>
       </div>
+
       <p id="authStatus" class="status" role="status">Loading…</p>
     </div>
   </div>
@@ -1800,7 +2424,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     <button id="displaySettingsBtn" class="gray settings-nav-btn" type="button"><span>🎨 Display</span><span>▾</span></button>
     <div id="displaySettingsPanel" class="settings-subpanel hidden">
       <label for="settingTheme">Theme</label>
-      <select id="settingTheme"><option value="dark">Dark</option><option value="light">Light</option></select>
+      <select id="settingTheme"><option value="light">Login Style (Obsidian &amp; White)</option><option value="dark">Obsidian Dark</option></select>
       <label for="settingAtmosphere">Background atmosphere</label>
       <select id="settingAtmosphere">
         <option value="auto">Auto (Live GPS Weather, Time &amp; Season)</option>
@@ -1824,8 +2448,8 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <select id="settingDecor"><option value="auto">Auto (by date)</option><option value="off">Off</option><option value="christmas">Christmas</option><option value="holyweek">Holy Week</option><option value="newyear">New Year</option><option value="valentine">Valentine's</option><option value="allsaints">All Saints</option><option value="session">Session</option><option value="event">Event</option></select>
       <label for="settingFont">Font</label>
       <select id="settingFont">
-        <option value="system">Inter (Default)</option>
-        <option value="poppins">Poppins (Modern)</option>
+        <option value="poppins">Poppins (Login Style Default)</option>
+        <option value="system">Inter</option>
         <option value="montserrat">Montserrat (Geometric)</option>
         <option value="rajdhani">Rajdhani</option>
         <option value="orbitron">Orbitron (Robotic)</option>
@@ -2333,7 +2957,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
               <input type="checkbox" id="dtrOvertimeApproved" style="width:auto;"> ⏱️ Requested O.T. (9h/day is standard for any Time In/Out · beyond 9h counts as O.T. only when requested)
             </label>
           </div>
-          <div id="dtrFillHalfSheetMatch" class="card hidden" style="margin:6px 0 10px;padding:8px 10px;background:rgba(47,140,255,.08);border-color:rgba(47,140,255,.32);font-size:12px;"></div>
+          <div id="dtrFillHalfSheetMatch" class="soft-callout hidden" style="margin:6px 0 10px;font-size:12px;"></div>
           <div class="inline-actions">
             <button class="btn" type="button" onclick="addDtr()">Add entry</button>
             <button class="gray" type="button" onclick="clearDtrForm()">Clear form</button>
@@ -2372,7 +2996,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
             <button type="button" class="active" style="flex:1" data-time-mode="time_in" onclick="setTimeLogMode('time_in')">🟢 Time In</button>
             <button type="button" style="flex:1" data-time-mode="time_out" onclick="setTimeLogMode('time_out')">🔴 Time Out</button>
           </div>
-          <div id="timeLogLiveCard" class="hidden" style="margin-bottom:10px;padding:9px 12px;border-radius:10px;background:rgba(30,108,242,.08);border:1px solid rgba(30,108,242,.22);font-size:12.5px;"></div>
+          <div id="timeLogLiveCard" class="soft-callout hidden" style="margin-bottom:10px;font-size:12.5px;"></div>
           <div class="row">
             <div class="field"><label for="timeLogSite">Work site (auto from schedule or select)</label><select id="timeLogSite"><option value="">Auto-detect or select site</option></select></div>
             <div class="field"><label for="timeLogUnit">Unit (optional)</label><select id="timeLogUnit"><option value="">Unit (optional)</option></select></div>
@@ -2410,7 +3034,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
               <button type="button" data-time-pics-view="time_out" onclick="setTimePicsView('time_out')">🔴 Time Out</button>
             </div>
           </div>
-          <div id="timePicsRepAccessBox" class="card admin-only hidden" style="padding:10px 12px;margin-bottom:10px;background:rgba(30,108,242,.08);border-color:rgba(56,189,248,.28);"></div>
+          <div id="timePicsRepAccessBox" class="soft-callout admin-only hidden" style="padding:10px 12px;margin-bottom:10px;"></div>
           <div class="row" style="margin-bottom:10px;">
             <div class="field" style="margin-bottom:0;"><label for="timePicsEmpFilter">Employee</label><select id="timePicsEmpFilter"><option value="all">All employees</option></select></div>
             <div class="field" style="margin-bottom:0;"><label for="timePicsDateFilter">Date (optional)</label><div style="display:flex;gap:6px;"><input id="timePicsDateFilter" type="date"><button class="gray small-btn" type="button" onclick="clearTimePicsDate()">All</button></div></div>
@@ -2429,7 +3053,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
             <select id="dtrPreviewEmployee"></select>
           </div>
         </div>
-        <div id="dtrDraftSyncBar" class="card hidden" style="margin:0 auto 10px;padding:9px 12px;background:rgba(34,197,94,.1);border-color:rgba(34,197,94,.38);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"></div>
+        <div id="dtrDraftSyncBar" class="soft-callout-success hidden" style="margin:0 auto 10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"></div>
         <div class="dtr-paper-scroll"><div id="dtrPaper" class="dtr-paper"></div></div>
         <div class="dtr-actions">
           <button id="dtrBtnJpeg" class="green" type="button" onclick="downloadDtr()">📷 Download &amp; Share JPEG</button>
@@ -2490,7 +3114,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
           <div class="field"><label for="payEndDate">Period End</label><input id="payEndDate" type="date"></div>
         </div>
         <div id="payDtrSummary" class="muted" style="font-size:12px;margin:-4px 0 8px;">Date 26 to 10 counts for the 15th payout; date 11 to 25 counts for the 30th payout.</div>
-        <div id="payDtrDailyBreakdown" class="hidden" style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:rgba(30,108,242,.08);border:1px solid rgba(56,189,248,.22);font-size:12px;"></div>
+        <div id="payDtrDailyBreakdown" class="soft-callout hidden" style="margin-bottom:10px;font-size:12px;"></div>
 
         <div class="row">
           <div class="card" style="margin:0;padding:10px 12px;">
@@ -2923,7 +3547,7 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
             <span id="live24hTotalBadge" class="badge">0 Active (24h)</span>
           </div>
           <div id="liveRegionBarChart"></div>
-          <div id="liveRegionChartMembers" class="hidden" style="margin-top:10px;padding:8px 10px;border-radius:10px;background:rgba(30,108,242,.08);border:1px solid rgba(56,189,248,.22);"></div>
+          <div id="liveRegionChartMembers" class="soft-callout hidden" style="margin-top:10px;"></div>
         </div>
         <div id="liveOnlineMembersCard" class="card" style="padding:12px;margin-bottom:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
@@ -3165,10 +3789,28 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
 <div id="pinSetupOverlay" class="dialog hidden" style="z-index:250" role="dialog" aria-modal="true" aria-labelledby="pinSetupTitle">
   <div class="card">
     <h2 id="pinSetupTitle" style="margin-top:0;">Set PIN</h2>
-    <div id="pinCurrentField" class="field"><label for="pinCurrent">Current 6-digit PIN</label><input id="pinCurrent" class="pin-input" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></div>
+    <div id="pinCurrentField" class="field">
+      <label for="pinCurrent">Current 6-digit PIN</label>
+      <div class="pw-field-wrap">
+        <input id="pinCurrent" class="pin-input" type="password" inputmode="numeric" autocomplete="off" maxlength="6">
+        <button id="togglePinCurrentBtn" class="pw-eye-btn" type="button" aria-label="Show password" aria-pressed="false"></button>
+      </div>
+    </div>
     <div id="pinNewFields">
-      <div class="field"><label for="pinNew">New 6-digit PIN</label><input id="pinNew" class="pin-input" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></div>
-      <div class="field"><label for="pinConfirm">Re-type new PIN</label><input id="pinConfirm" class="pin-input" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></div>
+      <div class="field">
+        <label for="pinNew">New 6-digit PIN</label>
+        <div class="pw-field-wrap">
+          <input id="pinNew" class="pin-input" type="password" inputmode="numeric" autocomplete="off" maxlength="6">
+          <button id="togglePinNewBtn" class="pw-eye-btn" type="button" aria-label="Show password" aria-pressed="false"></button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="pinConfirm">Re-type new PIN</label>
+        <div class="pw-field-wrap">
+          <input id="pinConfirm" class="pin-input" type="password" inputmode="numeric" autocomplete="off" maxlength="6">
+          <button id="togglePinConfirmBtn" class="pw-eye-btn" type="button" aria-label="Show password" aria-pressed="false"></button>
+        </div>
+      </div>
     </div>
     <p id="pinSetupStatus" class="muted" role="status" style="min-height:20px;"></p>
     <div class="inline-actions" style="justify-content:flex-end;margin-top:16px;">
@@ -3183,7 +3825,10 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
     <p id="pinLockSubtitle" class="muted">Enter your 6-digit PIN or use Biometrics to continue.</p>
     <div id="pinEntryBlock">
       <div class="pin-dots" id="pinDots"><span></span><span></span><span></span><span></span><span></span><span></span></div>
-      <input id="pinLockInput" class="pin-input" type="password" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="PIN">
+      <div class="pw-field-wrap">
+        <input id="pinLockInput" class="pin-input" type="password" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="PIN">
+        <button id="togglePinLockBtn" class="pw-eye-btn" type="button" aria-label="Show password" aria-pressed="false"></button>
+      </div>
     </div>
     <button id="pinLockBiometricBtn" class="btn hidden" type="button" style="width:100%;margin-top:12px;" onclick="unlockWithBiometrics(false)">👆 Unlock with Fingerprint / Face</button>
     <p id="pinLockStatus" class="muted" role="status" style="min-height:20px;"></p>
@@ -3193,9 +3838,27 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
 <div id="changePasswordOverlay" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="changePasswordTitle">
   <div class="card">
     <h2 id="changePasswordTitle" style="margin-top:0;">Change Password</h2>
-    <div class="field"><label for="currentPassword">Current Password</label><input id="currentPassword" type="password" autocomplete="current-password" required></div>
-    <div class="field"><label for="newPasswordModal">New Password</label><input id="newPasswordModal" type="password" minlength="8" autocomplete="new-password" required></div>
-    <div class="field"><label for="retypeNewPassword">Re-type New Password</label><input id="retypeNewPassword" type="password" minlength="8" autocomplete="new-password" required></div>
+    <div class="field">
+      <label for="currentPassword">Current Password</label>
+      <div class="pw-field-wrap">
+        <input id="currentPassword" type="password" autocomplete="current-password" required>
+        <button id="toggleCurrentPwModalBtn" class="pw-eye-btn" type="button" aria-label="Show password" aria-pressed="false"></button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="newPasswordModal">New Password</label>
+      <div class="pw-field-wrap">
+        <input id="newPasswordModal" type="password" minlength="8" autocomplete="new-password" required>
+        <button id="toggleNewPwModalBtn" class="pw-eye-btn" type="button" aria-label="Show password" aria-pressed="false"></button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="retypeNewPassword">Re-type New Password</label>
+      <div class="pw-field-wrap">
+        <input id="retypeNewPassword" type="password" minlength="8" autocomplete="new-password" required>
+        <button id="toggleRetypePwModalBtn" class="pw-eye-btn" type="button" aria-label="Show password" aria-pressed="false"></button>
+      </div>
+    </div>
     <p id="changePasswordStatus" class="muted" role="status" style="min-height:20px;"></p>
     <div class="inline-actions" style="justify-content:flex-end;margin-top:16px;">
       <button class="gray" type="button" onclick="closeChangePasswordModal()">Cancel</button>
@@ -3726,14 +4389,14 @@ body.light .atmos-pill{background:rgba(30,108,242,.1);border-color:rgba(30,108,2
       <h2 id="scheduleFormTitle" style="margin:0;">📅 Add Schedule</h2>
       <button class="gray small-btn" type="button" onclick="closeScheduleFormOverlay()">✕ Close</button>
     </div>
-    <p id="scheduleEditMetaNote" class="muted hidden" style="margin:0 0 10px;padding:8px 10px;border-radius:10px;border:1px solid rgba(56,189,248,.3);background:rgba(56,189,248,.08);"></p>
+    <p id="scheduleEditMetaNote" class="soft-callout hidden" style="margin:0 0 10px;"></p>
     <div id="schStatementWrap" class="field" style="margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
         <label for="schStatement" style="margin:0;">Quick Schedule Statement (Auto-Enumerate)</label>
         <button id="clearSchStatementBtn" class="gray small-btn hidden" type="button" onclick="clearScheduleStatement()">Clear</button>
       </div>
       <textarea id="schStatement" rows="4" placeholder="Schedule November 23, 2026 (Monday Duty)&#10;Joe / luigi - 8am Ayala center troubleshoot Esc. B1-L1 Atrium&#10;1pm- PMS Epldt vitro cebu&#10;Jm - 7am-6pm central bloc&#10;Rest day - arnold / rodel"></textarea>
-      <div id="schEnumPreview" class="hidden" style="margin-top:8px;padding:10px 12px;border-radius:10px;border:1px solid rgba(30,108,242,.28);background:rgba(30,108,242,.06);font-size:13px;"></div>
+      <div id="schEnumPreview" class="soft-callout hidden" style="margin-top:8px;font-size:13px;"></div>
     </div>
     <div class="field"><label for="schRegion">Region</label><select id="schRegion" onchange="renderScheduleSiteOptions();renderAssigneesPicker()"><option>Visayas</option><option>Luzon</option><option>Mindanao</option></select></div>
     <div class="row">

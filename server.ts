@@ -53,13 +53,15 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
     if (typeof statusProp === "number") code = statusProp;
   }
 
+  const isTimeout = /timed out|timeout|AbortError|aborted/i.test(raw) || (err as { name?: string })?.name === "AbortError";
   const transient =
+    isTimeout ||
     code === 429 ||
     code === 500 ||
     code === 502 ||
     code === 503 ||
     code === 504 ||
-    /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|timed out|ECONNRESET|fetch failed|network/i.test(raw);
+    /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|ECONNRESET|fetch failed|network/i.test(raw);
 
   if (code === 400 && /API_KEY_INVALID|API key not valid/i.test(cleanMsg)) {
     return {
@@ -73,6 +75,13 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
       httpStatus: 403,
       message: "Gemini API permission denied. Please verify GEMINI_API_KEY in Settings > Secrets.",
       transient: false,
+    };
+  }
+  if (isTimeout) {
+    return {
+      httpStatus: 504,
+      message: "AI vision request took too long and timed out. Retrying with faster model…",
+      transient: true,
     };
   }
   if (code === 503 || /UNAVAILABLE|high demand|overloaded/i.test(cleanMsg)) {
@@ -100,10 +109,16 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function withAbortableTimeout<T>(fn: (signal: AbortSignal) => Promise<T>, ms: number, label: string): Promise<T> {
+  const controller = new AbortController();
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)), ms);
-    promise.then(
+    const timer = setTimeout(() => {
+      try {
+        controller.abort(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`));
+      } catch {}
+      reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`));
+    }, ms);
+    fn(controller.signal).then(
       val => {
         clearTimeout(timer);
         resolve(val);
@@ -227,43 +242,46 @@ async function createApp() {
     };
 
     const attempts: Array<{ model: string; thinkingLevel?: ThinkingLevel; timeoutMs: number }> = [
-      { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 12000 },
-      { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 12000 },
-      { model: "gemini-4-hydrogen", timeoutMs: 14000 },
-      { model: "gemini-3.1-flash-lite", timeoutMs: 15000 },
+      { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 18000 },
+      { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 26000 },
+      { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 24000 },
+      { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 28000 },
     ];
     let lastErr: unknown = null;
 
     for (let idx = 0; idx < attempts.length; idx++) {
       const attempt = attempts[idx];
       try {
-        const config: Record<string, any> = {
-          systemInstruction:
-            "Extract exact visible timestamps and location overlays from employee DTR verification photos. Never fabricate unprinted times.",
-          responseMimeType: "application/json",
-          responseSchema,
-        };
-        if (attempt.thinkingLevel) {
-          config.thinkingConfig = { thinkingLevel: attempt.thinkingLevel };
-        }
-        const response = await withTimeout(
-          ai.models.generateContent({
-            model: attempt.model,
-            contents: {
-              parts: [
-                {
-                  inlineData: {
-                    mimeType,
-                    data: cleanBase64,
+        const response = await withAbortableTimeout(
+          abortSignal => {
+            const config: Record<string, any> = {
+              systemInstruction:
+                "Extract exact visible timestamps and location overlays from employee DTR verification photos. Never fabricate unprinted times.",
+              responseMimeType: "application/json",
+              responseSchema,
+              abortSignal,
+            };
+            if (attempt.thinkingLevel) {
+              config.thinkingConfig = { thinkingLevel: attempt.thinkingLevel };
+            }
+            return ai.models.generateContent({
+              model: attempt.model,
+              contents: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType,
+                      data: cleanBase64,
+                    },
                   },
-                },
-                {
-                  text: promptText,
-                },
-              ],
-            },
-            config,
-          }),
+                  {
+                    text: promptText,
+                  },
+                ],
+              },
+              config,
+            });
+          },
           attempt.timeoutMs,
           `Gemini ${attempt.model}`
         );
@@ -296,17 +314,16 @@ async function createApp() {
       } catch (err: unknown) {
         lastErr = err;
         const info = parseGeminiError(err);
-        console.warn(`Time photo attempt ${idx + 1}/${attempts.length} (${attempt.model}) failed:`, info.httpStatus, info.message);
         const canFallback =
           info.transient ||
           info.httpStatus === 404 ||
           /no longer available|not found|unsupported/i.test(info.message);
         if (canFallback && idx < attempts.length - 1) {
-          const backoffMs = Math.round((700 * Math.pow(1.75, idx)) + Math.random() * 250);
+          const backoffMs = Math.round((500 * Math.pow(1.6, idx)) + Math.random() * 200);
           await sleep(backoffMs);
           continue;
         }
-        console.error("Time photo analysis error:", err);
+        console.error("Time photo analysis error:", info.httpStatus, info.message);
         res.status(safeProxyJsonStatus(info.httpStatus)).json({
           error: info.message,
           upstreamStatus: info.httpStatus,

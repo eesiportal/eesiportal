@@ -9,6 +9,7 @@ import {
   esc,
   hooks,
   isImageFile,
+  resetPasswordVisibilities,
   runtime,
   state,
   toast,
@@ -781,8 +782,23 @@ export function triggerShiftAlert(
 }
 
 /* ==================== THEME & DISPLAY SETTINGS ==================== */
+export function syncUiThemePrefsToDb(): void {
+  if (!state.userId || !runtime.client) return;
+  try {
+    const themeKey = localStorage.getItem("eesi-theme") === "dark" ? "obsidian_dark" : "login_ceramic";
+    const fontKey = localStorage.getItem("eesi-font") || "poppins";
+    void Promise.resolve(
+      runtime.client.rpc("sync_ui_theme_prefs", {
+        p_theme: themeKey,
+        p_font: fontKey,
+        p_unified: true,
+      })
+    ).catch(() => {});
+  } catch {}
+}
+
 export function applyTheme(mode: string): void {
-  const cleanMode = mode === "light" ? "light" : "dark";
+  const cleanMode = mode === "dark" ? "dark" : "light";
   const useLight = cleanMode === "light";
   document.body.classList.toggle("light", useLight);
   const sel = $("settingTheme") as HTMLSelectElement | null;
@@ -790,10 +806,10 @@ export function applyTheme(mode: string): void {
   const headerBtn = $("headerThemeBtn");
   if (headerBtn) {
     headerBtn.textContent = useLight ? "🌙" : "☀️";
-    headerBtn.title = useLight ? "Switch to dark mode" : "Switch to light mode";
-    headerBtn.setAttribute("aria-label", useLight ? "Switch to dark mode" : "Switch to light mode");
+    headerBtn.title = useLight ? "Switch to Obsidian Dark" : "Switch to Login Style (Obsidian & White)";
+    headerBtn.setAttribute("aria-label", useLight ? "Switch to Obsidian Dark" : "Switch to Login Style (Obsidian & White)");
   }
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", useLight ? "#eef4fb" : "#060e1f");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#0a0c10");
 }
 
 export function toggleTheme(): void {
@@ -801,15 +817,17 @@ export function toggleTheme(): void {
   const next = isLight ? "dark" : "light";
   localStorage.setItem("eesi-theme", next);
   applyTheme(next);
+  applyAmbientSessionBackground();
+  syncUiThemePrefsToDb();
 }
 
 export function applyDisplaySettings(): void {
-  const font = localStorage.getItem("eesi-font") || "system";
+  const font = localStorage.getItem("eesi-font") || "poppins";
   const weight = localStorage.getItem("eesi-font-weight") || "regular";
   const style = localStorage.getItem("eesi-font-style") || "regular";
   const fonts: Record<string, string> = {
-    system: "'Inter',system-ui,-apple-system,'Segoe UI',sans-serif",
     poppins: "'Poppins',sans-serif",
+    system: "'Inter',system-ui,-apple-system,'Segoe UI',sans-serif",
     montserrat: "'Montserrat',sans-serif",
     rajdhani: "'Rajdhani','Segoe UI',system-ui,sans-serif",
     orbitron: "'Orbitron',sans-serif",
@@ -826,7 +844,7 @@ export function applyDisplaySettings(): void {
     times: "'Times New Roman',Times,serif",
     courier: "'Courier New',Courier,monospace",
   };
-  const selectedFont = fonts[font] || fonts.system;
+  const selectedFont = fonts[font] || fonts.poppins;
   document.documentElement.style.setProperty("--app-font", selectedFont);
   document.body.style.setProperty("font-family", selectedFont, "important");
   ["fw-light", "fw-regular", "fw-semibold", "fw-bold"].forEach(c => document.body.classList.remove(c));
@@ -836,7 +854,7 @@ export function applyDisplaySettings(): void {
   const sf = $("settingFont") as HTMLSelectElement | null;
   const sw = $("settingWeight") as HTMLSelectElement | null;
   const ss = $("settingStyle") as HTMLSelectElement | null;
-  if (sf) sf.value = fonts[font] ? font : "system";
+  if (sf) sf.value = fonts[font] ? font : "poppins";
   if (sw) sw.value = ["light", "regular", "semibold", "bold"].includes(weight) ? weight : "regular";
   if (ss) ss.value = ["regular", "italic", "oblique", "uppercase", "capitalize", "wide", "smallcaps"].includes(style) ? style : "regular";
 
@@ -914,9 +932,10 @@ export function clearWatermark(): void {
 export function resetDisplaySettings(): void {
   ["eesi-font", "eesi-font-weight", "eesi-font-style", "eesi-text-size", "eesi-compact", "eesi-theme", "eesi-atmosphere"].forEach(k => localStorage.removeItem(k));
   clearWatermark();
+  applyTheme("light");
   applyDisplaySettings();
-  applyTheme("dark");
-  toast("Display settings reset");
+  syncUiThemePrefsToDb();
+  toast("Display settings reset to Login Style");
 }
 
 /* ==================== APP LOCK (6-DIGIT PIN & BIOMETRIC WEBAUTHN) ==================== */
@@ -1132,6 +1151,7 @@ export function openPinSetup(mode: boolean | string): void {
     const el = $(id) as HTMLInputElement | null;
     if (el) el.value = "";
   });
+  resetPasswordVisibilities(["pinCurrent", "pinNew", "pinConfirm"]);
   const st = $("pinSetupStatus");
   if (st) st.textContent = "";
   overlay.classList.remove("hidden");
@@ -1143,6 +1163,7 @@ export function closePinSetup(): void {
     const el = $(id) as HTMLInputElement | null;
     if (el) el.value = "";
   });
+  resetPasswordVisibilities(["pinCurrent", "pinNew", "pinConfirm"]);
 }
 export async function submitPinSetup(): Promise<void> {
   const overlay = $("pinSetupOverlay");
@@ -1172,6 +1193,7 @@ function showPinLock(): void {
   const hasBio = hasBiometricLock();
   const inp = $("pinLockInput") as HTMLInputElement | null;
   if (inp) inp.value = "";
+  resetPasswordVisibilities(["pinLockInput"]);
   updatePinDots();
   const st = $("pinLockStatus");
   if (st) st.textContent = "";
@@ -2092,6 +2114,7 @@ export function initSettingsWiring(): void {
   $("settingFont")?.addEventListener("change", () => {
     localStorage.setItem("eesi-font", ($("settingFont") as HTMLSelectElement).value);
     applyDisplaySettings();
+    syncUiThemePrefsToDb();
   });
   $("settingWeight")?.addEventListener("change", () => {
     localStorage.setItem("eesi-font-weight", ($("settingWeight") as HTMLSelectElement).value);
@@ -2106,6 +2129,7 @@ export function initSettingsWiring(): void {
     localStorage.setItem("eesi-theme", val);
     applyTheme(val);
     applyAmbientSessionBackground();
+    syncUiThemePrefsToDb();
   });
   $("settingAtmosphere")?.addEventListener("change", () => {
     const val = ($("settingAtmosphere") as HTMLSelectElement).value;

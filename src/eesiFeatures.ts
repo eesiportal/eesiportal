@@ -73,6 +73,7 @@ import {
   profileName,
   profileOf,
   renderUserLeaveBalanceHtml,
+  resetPasswordVisibilities,
   resolvePayrollDtrWindow,
   roleLabel,
   runtime,
@@ -1107,12 +1108,14 @@ export async function evaluateDailySiteGeofence(): Promise<void> {
   if (isFar) {
     if (alertEl.dataset.lastSig !== sig) {
       alertEl.dataset.lastSig = sig;
-      alertEl.style.borderColor = "rgba(239,68,68,.55)";
-      alertEl.style.background = "linear-gradient(180deg,rgba(127,29,29,.32),rgba(9,21,44,.95))";
+      alertEl.classList.remove("geofence-alert-ok");
+      alertEl.classList.add("geofence-alert-far");
+      alertEl.style.borderColor = "";
+      alertEl.style.background = "";
       alertEl.innerHTML =
         `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">` +
         `<div style="min-width:0;flex:1;">` +
-        `<div style="font-weight:800;color:#fca5a5;">⚠️ GPS Far From Today's Assigned Site</div>` +
+        `<div class="geofence-alert-title">⚠️ GPS Far From Today's Assigned Site</div>` +
         `<div style="font-size:12.5px;margin-top:3px;">You are currently <b>~${esc(distLabel)}</b> away from <b>${esc(siteCoords.name)}</b> (outside ${TIMEMARK_FAR_SITE_THRESHOLD_METERS} m work-site radius).</div>` +
         `</div>` +
         `<div style="flex:0 0 auto;">${viewBtn}</div>` +
@@ -1131,7 +1134,9 @@ export async function evaluateDailySiteGeofence(): Promise<void> {
     }
   } else if (alertEl.dataset.lastSig !== sig) {
     alertEl.dataset.lastSig = sig;
-    alertEl.style.borderColor = "rgba(34,197,94,.42)";
+    alertEl.classList.remove("geofence-alert-far");
+    alertEl.classList.add("geofence-alert-ok");
+    alertEl.style.borderColor = "";
     alertEl.style.background = "";
     alertEl.innerHTML =
       `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">` +
@@ -1165,7 +1170,7 @@ export function renderHomeShareFeed(): void {
   } else {
     html = logs.map((l: any) => {
       const isOut = l.mode === "time_out";
-      const modeBadge = isOut ? '<span class="badge" style="border-color:rgba(239,68,68,.5);color:#fca5a5;">🔴 Time Out</span>' : '<span class="sess-badge now" style="margin-left:0;">🟢 Time In</span>';
+      const modeBadge = isOut ? '<span class="badge badge-danger" style="margin-left:0;">🔴 Time Out</span>' : '<span class="sess-badge now" style="margin-left:0;">🟢 Time In</span>';
       const who = l.sender_name || profileName(l.user_id);
       const safeImg = l.localPreviewUrl ? String(l.localPreviewUrl) : safeUrl(l.image_url);
       const timeTxt = l.time_12 || fmtTime12h(l.time_24) || "";
@@ -1259,7 +1264,7 @@ export function renderHomeTodayShift(): void {
       : (s.time_in ? formatScheduleTimeDisplay(s.time_in) : "Time TBA");
     const stBadge = sessionBadge(s);
     return (
-      '<div style="padding:8px 10px;border-radius:10px;background:rgba(30,108,242,.08);border:1px solid rgba(56,189,248,.22);margin-top:6px;">' +
+      '<div class="soft-callout" style="margin-top:6px;">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
       '<b>' + esc(s.title || "Scheduled Duty") + '</b>' +
       '<span>' + stBadge + ' <span class="badge">' + esc(timeStr) + '</span></span>' +
@@ -3344,7 +3349,7 @@ function buildSiteUnitsHtml(site: any, siteUnits: any[]): string {
         downCount ? `⬇️ ${downCount} DOWN` : "",
       ].filter(Boolean).join(" · ");
 
-      return `<div style="margin:8px 0 6px;padding-left:6px;border-left:2px solid rgba(30,108,242,.35);">` +
+      return `<div class="floor-group-block">` +
         `<div style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">` +
         `<span>🪜 Floor: ${esc(floorLabel)}</span>` +
         (dirSummary ? `<span class="badge">${esc(dirSummary)}</span>` : "") +
@@ -3864,19 +3869,17 @@ function renderUnitCardRow(u: any, site: any, taxOpt?: ReturnType<typeof extract
   const status = u.status || "Operational";
   const isDanger = status === "Needs Repair" || status === "Shutdown";
   const statusBadge = status === "Operational" ? "now" : (isDanger ? "" : "soon");
-  const badgeStyle = isDanger ? ' style="background:var(--red);color:#fff;"' : "";
+  const dangerClass = isDanger ? " badge-danger" : "";
   const tax = taxOpt || extractUnitTaxonomy(u);
   const dirBadge = tax.direction === "UP"
-    ? '<span class="badge" style="background:rgba(16,185,129,.18);color:#10b981;font-weight:700;">⬆️ UP</span>'
+    ? '<span class="badge badge-up">⬆️ UP</span>'
     : (tax.direction === "DOWN"
-        ? '<span class="badge" style="background:rgba(245,166,35,.18);color:#f59e0b;font-weight:700;">⬇️ DOWN</span>'
+        ? '<span class="badge badge-down">⬇️ DOWN</span>'
         : '<span class="badge">🛗 ELEVATOR</span>');
   const stats = getUnitPmsAndReportStats(u);
   const specs = [u.unit_type, u.brand_model, u.serial_no ? "S/N: " + u.serial_no : "", tax.floorLabel].filter(Boolean).join(" · ");
   const isSelected = String(runtime.selectedUnitId) === String(u.id);
-  const selectedStyle = isSelected
-    ? "margin-top:6px;border:1.5px solid var(--cyan);background:rgba(56,189,248,.10);"
-    : "margin-top:6px;";
+  const selectedClass = isSelected ? "item clickable unit-item-selected" : "item clickable";
   const siteIdSafe = esc(site?.id || u.site_id || "");
   const regionSafe = esc(site?.region || "");
   const unitTypeSafe = esc(u.unit_type || "elevator");
@@ -3884,12 +3887,12 @@ function renderUnitCardRow(u: any, site: any, taxOpt?: ReturnType<typeof extract
   const unitPmsBtn = !isAdmin()
     ? '<button class="green small-btn" type="button" onclick="event.stopPropagation();openUnitPms(\'' + siteIdSafe + '\',\'' + regionSafe + '\',\'' + unitTypeSafe + '\',\'' + unitIdSafe + '\')">✅ PMS</button>'
     : "";
-  return '<div class="item clickable" style="' + selectedStyle + '" onclick="selectUnitForActions(\'' + unitIdSafe + '\')" role="button" tabindex="0">' +
+  return '<div class="' + selectedClass + '" style="margin-top:6px;" onclick="selectUnitForActions(\'' + unitIdSafe + '\')" role="button" tabindex="0">' +
     '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
       '<div style="min-width:180px;flex:1;">' +
         '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
           '<b>🛗 ' + esc(u.unit_name) + '</b> ' + dirBadge +
-          ' <span class="sess-badge ' + statusBadge + '"' + badgeStyle + ">" + esc(status) + "</span>" +
+          ' <span class="sess-badge ' + statusBadge + dangerClass + '">' + esc(status) + "</span>" +
         "</div>" +
         '<div class="muted" style="margin-top:3px;">' + esc(specs || site.name) + (stats.reportCount ? ` · 📄 ${stats.reportCount} report(s)` : "") + "</div>" +
         (tax.cleanNotes ? '<div style="margin-top:3px;font-size:12px;">' + esc(tax.cleanNotes) + "</div>" : "") +
@@ -3989,10 +3992,10 @@ function renderUnitsHealthBar(): void {
     `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">` +
       `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">` +
         `<span class="badge" style="margin-left:0;">🛗 ${total} Total Units</span>` +
-        `<span class="badge" style="margin-left:0;background:rgba(16,185,129,.18);color:#10b981;">🟢 ${operational} Operational</span>` +
-        (maintenance ? `<span class="badge" style="margin-left:0;background:rgba(245,166,35,.18);color:#f59e0b;">🔧 ${maintenance} Maintenance</span>` : "") +
-        `<span class="badge clickable" style="margin-left:0;${attention ? "background:rgba(239,68,68,.2);color:#ef4444;font-weight:700;" : ""}" onclick="openTroubleUnitsFilter()">🚨 ${attention} Needs Repair / Shutdown</span>` +
-        (!isAdmin() ? `<span class="badge" style="margin-left:0;background:rgba(56,189,248,.16);color:#38bdf8;">✅ ${pmsSitesThisMonth} Site(s) PMS Done This Month</span>` : "") +
+        `<span class="badge badge-up" style="margin-left:0;">🟢 ${operational} Operational</span>` +
+        (maintenance ? `<span class="badge badge-down" style="margin-left:0;">🔧 ${maintenance} Maintenance</span>` : "") +
+        `<span class="badge clickable${attention ? " badge-danger" : ""}" style="margin-left:0;" onclick="openTroubleUnitsFilter()">🚨 ${attention} Needs Repair / Shutdown</span>` +
+        (!isAdmin() ? `<span class="badge badge-pms" style="margin-left:0;">✅ ${pmsSitesThisMonth} Site(s) PMS Done This Month</span>` : "") +
       `</div>` +
       `<span class="muted" style="font-size:11.5px;">${isAdmin() ? "Tap a Site → select a Unit → Manual, 📄 Report, Edit, Delete" : "Tap a Site → select a Unit → Manual, ✅ PMS, 📄 Report, Edit, Delete"}</span>` +
     `</div>`;
@@ -5695,8 +5698,8 @@ export function renderTimePicsGallery(): void {
         const canDel = !m.isOptimistic && (String(m.user_id) === String(state.userId) || isManager());
         const numBadge = '<span class="badge" style="margin-left:0;">#' + (idx + 1) + "</span>";
         const modeChip = isOut
-          ? '<span style="color:#fca5a5;font-weight:800;">🔴 ' + esc(timeStr) + "</span>"
-          : '<span style="color:#86efac;font-weight:800;">🟢 ' + esc(timeStr) + "</span>";
+          ? '<span class="time-chip-out">🔴 ' + esc(timeStr) + "</span>"
+          : '<span class="time-chip-in">🟢 ' + esc(timeStr) + "</span>";
         return (
           '<div class="time-pic-row"' +
           (!m.isOptimistic ? ' data-preview-url="' + esc(imgUrl) + '" data-preview-label="' + esc(fullLabel) + '"' + (canDel ? ' data-preview-delete-id="' + esc(m.id) + '"' : "") : "") +
@@ -5728,7 +5731,7 @@ export function renderTimePicsGallery(): void {
           "</div>";
         const outCol =
           '<div class="time-pics-col out-col">' +
-          '<div class="time-pics-col-head"><b>🔴 Time Out Pictures</b><span class="badge" style="margin:0;border-color:rgba(239,68,68,.5);color:#fca5a5;">' + g.timeOut.length + "</span></div>" +
+          '<div class="time-pics-col-head"><b>🔴 Time Out Pictures</b><span class="badge badge-danger" style="margin:0;">' + g.timeOut.length + "</span></div>" +
           renderPicListRows(g.timeOut, "Time Out", true, "No Time Out pictures.") +
           "</div>";
         const bodyHtml =
@@ -5749,7 +5752,7 @@ export function renderTimePicsGallery(): void {
           "</div>" +
           '<div class="time-pics-emp-counts">' +
           (viewMode !== "time_out" ? '<span class="sess-badge now" style="margin:0;">🟢 In: ' + g.timeIn.length + "</span>" : "") +
-          (viewMode !== "time_in" ? '<span class="badge" style="margin:0;border-color:rgba(239,68,68,.5);color:#fca5a5;">🔴 Out: ' + g.timeOut.length + "</span>" : "") +
+          (viewMode !== "time_in" ? '<span class="badge badge-danger" style="margin:0;">🔴 Out: ' + g.timeOut.length + "</span>" : "") +
           "</div>" +
           "</div>" +
           bodyHtml +
@@ -6036,7 +6039,7 @@ function isTransientVisionErrorMessage(msg: string, httpStatus = 0, retryableFla
   if (httpStatus === 422 || httpStatus === 429 || httpStatus === 502 || httpStatus === 503 || httpStatus === 504) {
     return true;
   }
-  return /temporarily busy|rate limit|request limit|timed out|high demand|overloaded|503|429|Failed to fetch|network/i.test(
+  return /temporarily busy|rate limit|request limit|timed out|timeout|AbortError|high demand|overloaded|503|429|Failed to fetch|network/i.test(
     String(msg || "")
   );
 }
@@ -6077,6 +6080,7 @@ async function analyzeTimePhotoPayload(
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: payloadJson,
+          signal: typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(55000) : undefined,
         });
         const rawText = await resp.text();
         const trimmed = rawText.trim();
@@ -6148,7 +6152,7 @@ async function imageUrlToDataUrl(url: string): Promise<{ dataUrl: string; mimeTy
   if (!resp.ok) throw new Error("Could not load saved photo for re-scan.");
   const blob = await resp.blob();
   const file = new File([blob], "rescan.jpg", { type: blob.type || "image/jpeg" });
-  const dataUrl = await compressImageToDataUrl(file, 960, 960, 0.82);
+  const dataUrl = await compressImageToDataUrl(file, 768, 768, 0.78);
   if (!dataUrl || !dataUrl.startsWith("data:image/")) {
     throw new Error("Could not decode saved photo data.");
   }
@@ -6363,7 +6367,7 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
     })();
 
     const aiAnalyzeTask = (async () => {
-      const imageDataUrl = await compressImageToDataUrl(file, 960, 960, 0.82);
+      const imageDataUrl = await compressImageToDataUrl(file, 768, 768, 0.78);
       if (!imageDataUrl || !imageDataUrl.startsWith("data:image/")) {
         throw new Error("Could not read selected image data.");
       }
@@ -10164,7 +10168,7 @@ export function searchTravelOptions(mode?: "flight" | "ship"): void {
           `<b>💚 Lowest Estimated Fare: ₱${cheapestOpt.estimatedFarePhp.toLocaleString("en-US")}</b>` +
           `<div class="muted" style="font-size:12px;">${esc(cheapestOpt.provider)} · ${esc(cheapestOpt.departTime12)} → ${esc(cheapestOpt.arriveTime12)} (${esc(fmtDay(travelDate))}, ${pax} pax)</div>` +
         `</div>` +
-        `<span class="badge" style="margin:0;background:rgba(34,197,94,.16);border-color:rgba(34,197,94,.45);color:#86efac;">All times 12-Hour</span>` +
+        `<span class="badge travel-badge-confirmed" style="margin:0;">All times 12-Hour</span>` +
       `</div>` +
     `</div>`;
 
@@ -10176,7 +10180,7 @@ export function searchTravelOptions(mode?: "flight" | "ship"): void {
             `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">` +
               `<b>${esc(opt.provider)}</b>` +
               `<span class="badge" style="margin:0;">${esc(opt.providerBadge)}</span>` +
-              (opt.isCheapest ? `<span class="badge" style="margin:0;background:rgba(34,197,94,.2);border-color:rgba(34,197,94,.6);color:#86efac;">★ Cheapest</span>` : "") +
+              (opt.isCheapest ? `<span class="badge travel-badge-confirmed" style="margin:0;">★ Cheapest</span>` : "") +
             `</div>` +
             `<div style="font-size:16px;font-weight:800;margin-top:6px;">${esc(opt.departTime12)} → ${esc(opt.arriveTime12)}</div>` +
             `<div class="muted" style="font-size:12px;margin-top:2px;">${esc(opt.originLabel)} → ${esc(opt.destLabel)} · ⏱ ${esc(opt.durationLabel)} · ${esc(opt.stopsLabel)}</div>` +
@@ -10452,11 +10456,11 @@ function renderTravelBookings(): void {
         const arr12 = b.arrival_time_12 || "";
         const st = String(b.status || "requested").toLowerCase();
         const stLabel = st.charAt(0).toUpperCase() + st.slice(1);
-        const statusColor =
-          st === "confirmed" || st === "booked" ? "rgba(34,197,94,.2);color:#86efac;border-color:rgba(34,197,94,.5)" :
-          st === "completed" ? "rgba(56,189,248,.2);color:#7dd3fc;border-color:rgba(56,189,248,.5)" :
-          st === "cancelled" ? "rgba(239,68,68,.2);color:#fca5a5;border-color:rgba(239,68,68,.5)" :
-          "rgba(245,158,11,.2);color:#fde68a;border-color:rgba(245,158,11,.5)";
+        const statusClass =
+          st === "confirmed" || st === "booked" ? "travel-badge-confirmed" :
+          st === "completed" ? "travel-badge-completed" :
+          st === "cancelled" ? "travel-badge-cancelled" :
+          "travel-badge-pending";
         const origLabel = b.origin_name || b.origin_code || "—";
         const destLabel = b.destination_name || b.destination_code || "—";
         const safeBookingUrl = safeUrl(b.booking_url);
@@ -10466,7 +10470,7 @@ function renderTravelBookings(): void {
               `<div style="flex:1;min-width:200px;">` +
                 `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">` +
                   `<b>${badgeIcon} ${esc(b.carrier || "Carrier")}</b>` +
-                  `<span class="badge" style="margin:0;${statusColor}">${esc(stLabel)}</span>` +
+                  `<span class="badge ${statusClass}" style="margin:0;">${esc(stLabel)}</span>` +
                   (b.booking_reference ? `<span class="badge" style="margin:0;">Ref: ${esc(b.booking_reference)}</span>` : "") +
                 `</div>` +
                 `<div style="font-weight:700;margin-top:4px;">${esc(origLabel)} → ${esc(destLabel)}</div>` +
@@ -11074,6 +11078,7 @@ export async function removePhoto(field: "avatar_url" | "cover_url"): Promise<vo
 }
 
 export function changePassword(): void {
+  resetPasswordVisibilities(["currentPassword", "newPasswordModal", "retypeNewPassword"]);
   $("changePasswordOverlay")?.classList.remove("hidden");
   const st = $("changePasswordStatus");
   if (st) st.textContent = "";
@@ -11081,6 +11086,7 @@ export function changePassword(): void {
 export function closeChangePasswordModal(): void {
   $("changePasswordOverlay")?.classList.add("hidden");
   ["currentPassword", "newPasswordModal", "retypeNewPassword"].forEach(id => setVal(id, ""));
+  resetPasswordVisibilities(["currentPassword", "newPasswordModal", "retypeNewPassword"]);
 }
 export async function submitChangePassword(): Promise<void> {
   const cur = val("currentPassword");
