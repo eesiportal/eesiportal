@@ -531,24 +531,57 @@ th,td{padding:9px 8px;border:1px solid rgba(47,140,255,.18);text-align:left;font
 th{background:rgba(47,140,255,.08);color:#8ea6cc;text-transform:uppercase;font-size:11px;font-weight:600}
 td{color:#e8f0ff}
 .dtr-tabs{display:flex;gap:8px;margin:0 0 12px}
-.dtr-paper-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 auto 12px;padding:2px 0}
-.dtr-paper{background:#fff;color:#000;border:0;padding:16px 18px 20px;width:100%;min-width:820px;max-width:1060px;min-height:0;margin:0 auto;overflow:visible;border-radius:4px;box-shadow:0 12px 40px rgba(0,0,0,.45)}
-.dp-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;font-weight:700;background:#fff!important;border-radius:0!important;box-shadow:none!important;border:1.5px solid #000!important}
-.dp-table th,.dp-table td{border:1.25px solid #000!important;padding:4px 6px;text-align:center;vertical-align:middle;overflow-wrap:anywhere;line-height:1.25;color:#000!important;background:#fff!important}
+.dtr-paper-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 auto 10px;padding:0}
+.dtr-paper{background:#fff;color:#000;border:0;padding:8px 10px 10px;width:100%;min-width:0;max-width:1060px;min-height:0;margin:0 auto;overflow:visible;border-radius:4px;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.dp-table{width:100%!important;max-width:100%!important;border-collapse:collapse!important;border-spacing:0!important;table-layout:fixed;font-size:11.5px;font-weight:700;background:#fff!important;border-radius:0!important;box-shadow:none!important;border:1.5px solid #000!important;margin:0!important;padding:0!important}
+.dp-table th,.dp-table td{border:1.25px solid #000!important;padding:2px 3px!important;text-align:center;vertical-align:middle;overflow-wrap:anywhere;word-break:break-word;line-height:1.12!important;color:#000!important;background:#fff!important}
 .dp-table tr.clickable:hover td{background:#f0f6ff!important}
 .dp-table tr.dp-draft-row td{background:#eef6ff!important;color:#0b3b78!important}
 @media print{#dtrDraftSyncBar,.dp-draft-row{display:none!important}}
-.dp-table .dp-sheet-title{font-size:21px!important;line-height:1.18;font-style:normal!important;font-weight:700!important;padding:6px 8px!important;letter-spacing:.01em!important}
-.dp-col-head th{font-style:italic!important;font-weight:700!important;font-size:12px!important;padding:5px 6px!important}
+.dp-table .dp-sheet-title{font-size:19px!important;line-height:1.12!important;font-style:normal!important;font-weight:700!important;padding:4px 6px!important;letter-spacing:0!important}
+.dp-col-head th{font-style:italic!important;font-weight:700!important;font-size:11.5px!important;padding:3px 4px!important;line-height:1.12!important}
 .dp-time-cell{white-space:nowrap!important}
-.dp-desc-cell{font-size:11.5px!important;line-height:1.22!important}
-.dp-empty{padding:14px!important;font-weight:400}
-.dp-employee-sign{width:34%;min-width:270px;text-align:center;margin-top:6px;color:#000}
-.dp-employee-sign img{display:block;width:185px;height:66px;object-fit:contain;margin:0 auto -22px;position:relative;z-index:2;border:0}
-.dp-employee-name{position:relative;z-index:1;font-weight:700!important;font-size:13.5px!important;margin-top:4px;padding-bottom:3px;border-bottom:4px double #000!important;color:#000!important;text-transform:uppercase!important}
-.dp-employee-caption{font-weight:700!important;font-style:italic!important;font-size:11.5px!important;margin-top:4px;color:#000!important}
-.dtr-actions{display:flex;gap:8px;max-width:100%;margin:0 auto}
-.dtr-actions button{flex:1;white-space:normal}
+.dp-desc-cell{font-size:11px!important;line-height:1.12!important}
+.dp-empty{padding:8px!important;font-weight:400}
+.dp-employee-sign{width:230px;min-width:0;max-width:100%;text-align:center;margin:4px 0 0;color:#000}
+.dp-employee-sign img{display:block;width:auto!important;height:auto!important;max-width:145px!important;max-height:50px!important;object-fit:contain;margin:0 auto -12px;position:relative;z-index:2;border:0}
+.dp-employee-name{position:relative;z-index:1;font-weight:700!important;font-size:12.5px!important;margin-top:2px;padding-bottom:2px;border-bottom:4px double #000!important;color:#000!important;text-transform:uppercase!important}
+.dp-employee-caption{font-weight:700!important;font-style:italic!important;font-size:10.5px!important;margin-top:2px;color:#000!important}
+@media(max-width:680px){
+  .dtr-paper{padding:6px 6px 8px}
+  .dp-table th,.dp-table td{font-size:10px!important;padding:2px 2px!important;line-height:1.08!important}
+  .dp-table .dp-sheet-title{font-size:13.5px!important;padding:3px 4px!important}
+  .dp-col-head th{font-size:9.5px!important;padding:2px 2px!important}
+  .dp-desc-cell{font-size:9.5px!important;line-height:1.08!important}
+  .dp-time-cell{white-space:normal!important;font-size:9.5px!important}
+  .dp-employee-sign{width:200px;min-width:0;max-width:100%}
+  .dp-employee-sign img{max-width:128px!important;max-height:44px!important;margin:0 auto -10px}
+}
+.dtr-actions{display:flex;flex-wrap:wrap;gap:8px;max-width:100%;margin:0 auto}
+.dtr-actions button{flex:1 1 170px;white-space:normal}
+@media(max-width:680px){
+  .dtr-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+}
+body[data-phone-model="iphone"] .dtr-actions,
+body[data-phone-model="android"] .dtr-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+body[data-phone-model="iphone"] .dtr-paper,
+body[data-phone-model="android"] .dtr-paper{padding:6px 6px 8px}
+body[data-phone-model="iphone"] .dp-table th,
+body[data-phone-model="iphone"] .dp-table td,
+body[data-phone-model="android"] .dp-table th,
+body[data-phone-model="android"] .dp-table td{font-size:10px!important;padding:2px 2px!important;line-height:1.08!important}
+body[data-phone-model="iphone"] .dp-table .dp-sheet-title,
+body[data-phone-model="android"] .dp-table .dp-sheet-title{font-size:13.5px!important;padding:3px 4px!important}
+body[data-phone-model="iphone"] .dp-col-head th,
+body[data-phone-model="android"] .dp-col-head th{font-size:9.5px!important;padding:2px 2px!important}
+body[data-phone-model="iphone"] .dp-desc-cell,
+body[data-phone-model="android"] .dp-desc-cell{font-size:9.5px!important;line-height:1.08!important}
+body[data-phone-model="iphone"] .dp-time-cell,
+body[data-phone-model="android"] .dp-time-cell{white-space:normal!important;font-size:9.5px!important}
+body[data-phone-model="iphone"] .dp-employee-sign,
+body[data-phone-model="android"] .dp-employee-sign{width:200px;min-width:0;max-width:100%}
+body[data-phone-model="iphone"] .dp-employee-sign img,
+body[data-phone-model="android"] .dp-employee-sign img{max-width:128px!important;max-height:44px!important;margin:0 auto -10px}
 .dtr-sign{background:#fff;border-radius:6px;border:1px solid var(--border);max-width:100%}
 #signaturePhotoPreview{background:repeating-conic-gradient(#e5e7eb 0% 25%,#ffffff 0% 50%) 50%/12px 12px;border:1px solid var(--border);border-radius:6px;padding:4px}
 .time-chat-log{max-height:360px;min-height:200px;overflow-y:auto;padding:10px;border:1px solid var(--border);border-radius:12px;background:rgba(4,8,24,.55);margin:10px 0}
@@ -1260,36 +1293,46 @@ body.light .time-pic-row{background:#ffffff;border-color:rgba(30,108,242,.18)}
 body.light .time-pic-row:hover{background:#eff6ff;border-color:rgba(30,108,242,.45)}
 body.light .time-pics-rep-chip{background:rgba(30,108,242,.08);color:#0f1f3d}
 
-/* ===== UNIFIED LOGIN SESSION STYLE (OBSIDIAN HERO TOP + CURVED WHITE 3D CERAMIC SHEET) ===== */
+/* ===== UNIFIED LOGIN SESSION STYLE + RESTORED ATMOSPHERIC THEME SUPPORT ===== */
 body.light{
   background:radial-gradient(900px 520px at 50% -8%,#242938 0%,#12141b 48%,#090a0e 100%)!important;
   color:#14171c!important;
 }
 body.light header{
-  background:linear-gradient(180deg,#1e212a 0%,#11131a 68%,#0a0c10 100%);
+  background:linear-gradient(180deg,rgba(30,33,42,.86) 0%,rgba(17,19,26,.9) 68%,rgba(10,12,16,.92) 100%);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
   color:#ffffff;
   border-bottom:1px solid rgba(255,255,255,.08);
   box-shadow:0 8px 22px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.12);
 }
 body.light header .brand,body.light .brand,body.light .brand-long{color:#ffffff}
 body.light #app{
-  background:linear-gradient(180deg,#181b24 0%,#0a0c10 180px);
+  background:transparent;
 }
 body.light .ticker{
-  background:linear-gradient(180deg,#11131a 0%,#0a0c10 100%);
-  color:rgba(229,231,235,.85);
+  background:rgba(12,15,24,.72);
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+  color:rgba(229,231,235,.88);
   border:0;
   box-shadow:none;
 }
-body.light .ticker span{color:rgba(243,244,246,.9)}
+body.light .ticker span{color:rgba(243,244,246,.92)}
 body.light main{
-  background:linear-gradient(180deg,#ffffff 0%,#f7f9fc 100%)!important;
+  background:linear-gradient(180deg,rgba(255,255,255,.86) 0%,rgba(245,248,255,.9) 100%)!important;
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
   color:#14171c;
   border-top:1px solid rgba(255,255,255,.95);
-  box-shadow:0 -14px 36px rgba(0,0,0,.42),inset 0 2px 0 #ffffff;
+  box-shadow:0 -14px 36px rgba(0,0,0,.35),inset 0 2px 0 #ffffff;
 }
+body.light[data-atmos="off"] #app{background:linear-gradient(180deg,#181b24 0%,#0a0c10 180px)}
+body.light[data-atmos="off"] main{background:linear-gradient(180deg,#ffffff 0%,#f7f9fc 100%)!important}
 body.light nav.bottom{
-  background:linear-gradient(180deg,#ffffff 0%,#f6f8fb 100%);
+  background:linear-gradient(180deg,rgba(255,255,255,.94) 0%,rgba(246,248,251,.97) 100%);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
   border-top:1px solid #e4e7ee;
   box-shadow:0 -10px 28px rgba(15,23,42,.1),inset 0 1px 0 #ffffff;
 }
@@ -1558,11 +1601,17 @@ body.light .dtr-all-ot-row td{background:rgba(245,166,35,.16)!important;color:#0
 body.light .dtr-all-total-row td{background:rgba(34,197,94,.14)!important;color:#0f1f3d!important}
 .dtr-actions button:disabled{opacity:.62;cursor:not-allowed;filter:grayscale(.25);transform:none!important;box-shadow:none!important}
 
-/* DTR Half-Sheet always Times New Roman, black-on-white */
+/* DTR Half-Sheet always Times New Roman, black-on-white, zero extra spacing */
 .dtr-paper,.dtr-paper *{font-family:"Times New Roman",Times,serif!important;font-style:normal!important;text-transform:none!important;font-variant:normal!important;font-variant-caps:normal!important;letter-spacing:normal!important}
-.dp-table th,.dp-table td,body.light .dp-table th,body.light .dp-table td{color:#000!important;background:#fff!important;font-size:12px!important}
-.dp-table .dp-sheet-title,body.light .dp-table .dp-sheet-title{font-size:21px!important;font-weight:700!important;font-style:normal!important}
-.dp-col-head th,body.light .dp-col-head th{font-style:italic!important;font-weight:700!important;font-size:12px!important}
+body.light .dp-table,.dp-table{border-radius:0!important;box-shadow:none!important;border-collapse:collapse!important;border-spacing:0!important;border:1.5px solid #000!important;background:#fff!important}
+.dp-table th,.dp-table td,body.light .dp-table th,body.light .dp-table td{color:#000!important;background:#fff!important;border:1.25px solid #000!important;padding:2px 3px!important;line-height:1.12!important;font-size:11.5px!important}
+.dp-table .dp-sheet-title,body.light .dp-table .dp-sheet-title{font-size:19px!important;font-weight:700!important;font-style:normal!important;padding:4px 6px!important}
+.dp-col-head th,body.light .dp-col-head th{font-style:italic!important;font-weight:700!important;font-size:11.5px!important;padding:3px 4px!important}
+@media(max-width:680px){
+  .dp-table th,.dp-table td,body.light .dp-table th,body.light .dp-table td{font-size:10px!important;padding:2px 2px!important;line-height:1.08!important}
+  .dp-table .dp-sheet-title,body.light .dp-table .dp-sheet-title{font-size:13.5px!important;padding:3px 4px!important}
+  .dp-col-head th,body.light .dp-col-head th{font-size:9.5px!important;padding:2px 2px!important}
+}
 .dp-employee-name,.dp-employee-caption{font-family:Arial,Helvetica,sans-serif!important}
 .dp-employee-name{text-transform:uppercase!important;font-weight:700!important}
 .dp-employee-caption{font-style:italic!important;font-weight:700!important}
@@ -1940,32 +1989,197 @@ body:has(#authScreen:not(.hidden)) #appAmbientBg *::before,
 body:has(#authScreen:not(.hidden)) #appAmbientBg *::after,
 body:has(#authScreen:not(.hidden)) #appAmbientBg *{animation-play-state:paused!important}
 
-/* Ultra-fast surface harmony (keeps ceramic sheet crisp and dark obsidian deep) */
+/* Restored atmospheric sky background harmony across Light & Dark themes */
+body:not([data-atmos="off"]):not(.light) #app{background:transparent!important}
+body:not([data-atmos="off"]):not(.light) header{
+  background:linear-gradient(180deg,rgba(11,24,52,.78) 0%,rgba(7,16,38,.86) 100%);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  border-bottom-color:rgba(125,211,252,.18);
+}
+body:not([data-atmos="off"]):not(.light) .ticker{
+  background:rgba(7,16,38,.62);
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+}
+body:not([data-atmos="off"]):not(.light) main{
+  background:linear-gradient(180deg,rgba(10,23,50,.72) 0%,rgba(6,14,32,.78) 100%)!important;
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  border-top-color:rgba(125,211,252,.22);
+}
+body:not([data-atmos="off"]):not(.light) nav.bottom{
+  background:linear-gradient(180deg,rgba(10,22,48,.88) 0%,rgba(5,12,28,.95) 100%);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  border-top-color:rgba(125,211,252,.18);
+}
 body:not([data-atmos="off"]):not(.light) .card{
-  background:linear-gradient(180deg,rgba(26,30,40,.94),rgba(16,19,26,.96));
+  background:linear-gradient(180deg,rgba(15,34,72,.84),rgba(9,20,46,.88));
+  border-color:rgba(96,165,250,.22);
 }
 body:not([data-atmos="off"]):not(.light) .item,
 body:not([data-atmos="off"]):not(.light) .stat,
 body:not([data-atmos="off"]):not(.light) .tile,
 body:not([data-atmos="off"]):not(.light) .person{
-  background:linear-gradient(180deg,rgba(26,30,40,.92),rgba(16,19,26,.94));
+  background:linear-gradient(180deg,rgba(14,31,66,.82),rgba(8,19,42,.86));
+  border-color:rgba(96,165,250,.2);
 }
 body.light:not([data-atmos="off"]) .card,
 body.light:not([data-atmos="off"]) .item,
 body.light:not([data-atmos="off"]) .stat,
 body.light:not([data-atmos="off"]) .tile,
 body.light:not([data-atmos="off"]) .person{
-  background:linear-gradient(180deg,#ffffff 0%,#f7f9fc 100%);
+  background:linear-gradient(180deg,rgba(255,255,255,.94) 0%,rgba(246,250,255,.94) 100%);
 }
 .item,.person,.card{contain:layout style}
 body:not([data-atmos="off"]):not(.light){background:transparent!important}
-body.light:not([data-atmos="off"]){background:radial-gradient(900px 520px at 50% -8%,#242938 0%,#12141b 48%,#090a0e 100%)!important}
+body.light:not([data-atmos="off"]){background:transparent!important}
 .atmos-pill{
   display:inline-flex;align-items:center;gap:5px;margin-top:6px;padding:3px 10px;
   border-radius:999px;font-size:11.5px;font-weight:700;
   background:rgba(47,140,255,.16);border:1px solid rgba(125,211,252,.35);color:#bae6fd;
 }
 body.light .atmos-pill{background:#edeff4;border-color:#d5dae5;color:#14171c}
+
+/* ===== ANDROID PHONE MODEL & IPHONE MODEL HARDWARE SHELL ===== */
+.phone-status-bar{
+  display:none;align-items:center;justify-content:space-between;gap:8px;
+  height:30px;padding:0 16px;font-size:11.5px;font-weight:700;letter-spacing:.01em;
+  color:#f8fafc;background:rgba(9,13,24,.96);user-select:none;flex:none;
+}
+body[data-phone-model="iphone"] .phone-status-bar,
+body[data-phone-model="android"] .phone-status-bar{display:flex}
+.phone-bar-time{font-variant-numeric:tabular-nums;font-weight:700;min-width:44px}
+.phone-cutout-btn{
+  background:transparent!important;border:0!important;box-shadow:none!important;
+  padding:2px 6px!important;min-height:22px!important;min-width:0!important;
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  gap:5px;border-radius:999px!important;cursor:pointer;color:#cbd5e1!important;font-size:10px!important;
+}
+.phone-cutout-btn:hover:not(:disabled){transform:none!important;background:rgba(255,255,255,.06)!important}
+body[data-phone-model="iphone"] .phone-cutout-pill{
+  width:78px;height:18px;border-radius:999px;background:#020307;
+  border:1px solid rgba(255,255,255,.16);
+  box-shadow:inset 0 1px 2px rgba(255,255,255,.08),0 2px 6px rgba(0,0,0,.6);
+  display:inline-flex;align-items:center;justify-content:space-between;padding:0 8px;
+}
+body[data-phone-model="iphone"] .phone-cutout-pill::before{
+  content:"";width:7px;height:7px;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,#38bdf8,#0f172a 70%);border:1px solid rgba(255,255,255,.22);
+}
+body[data-phone-model="iphone"] .phone-cutout-pill::after{
+  content:"iOS";font-size:8.5px;font-weight:800;letter-spacing:.04em;color:#94a3b8;
+}
+body[data-phone-model="android"] .phone-cutout-pill{
+  width:auto;height:18px;border-radius:999px;background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.14);padding:0 8px;
+  display:inline-flex;align-items:center;gap:5px;
+}
+body[data-phone-model="android"] .phone-cutout-pill::before{
+  content:"";width:10px;height:10px;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,#60a5fa 0%,#05070e 65%);
+  box-shadow:0 0 0 1.5px rgba(255,255,255,.22);
+}
+body[data-phone-model="android"] .phone-cutout-pill::after{
+  content:"Android";font-size:8.5px;font-weight:700;letter-spacing:.02em;color:#cbd5e1;
+}
+.phone-bar-signals{display:inline-flex;align-items:center;gap:6px;min-width:58px;justify-content:flex-end;font-size:10px;font-weight:700;color:#e2e8f0}
+.phone-bar-wifi{width:11px;height:8px;border-top:2px solid currentColor;border-radius:50% 50% 0 0;position:relative;display:inline-block;margin-top:2px}
+.phone-bar-wifi::after{content:"";position:absolute;left:2.5px;top:2px;width:4px;height:4px;border-top:2px solid currentColor;border-radius:50% 50% 0 0}
+.phone-bar-bat{width:18px;height:9px;border:1.5px solid currentColor;border-radius:3px;padding:1px;display:inline-flex;align-items:center;position:relative}
+.phone-bar-bat::after{content:"";position:absolute;right:-3px;top:2px;width:2px;height:4px;border-radius:0 1px 1px 0;background:currentColor}
+.phone-bar-bat i{display:block;width:85%;height:100%;background:#4ade80;border-radius:1px}
+.phone-home-indicator{
+  display:none;position:absolute;bottom:5px;left:50%;transform:translateX(-50%);
+  height:4px;border-radius:999px;pointer-events:none;z-index:2;
+}
+body[data-phone-model="iphone"] .phone-home-indicator{display:block;width:128px;background:rgba(255,255,255,.55)}
+body[data-phone-model="android"] .phone-home-indicator{display:block;width:96px;height:3.5px;background:rgba(255,255,255,.48)}
+body.light[data-phone-model="iphone"] .phone-home-indicator,
+body.light[data-phone-model="android"] .phone-home-indicator{background:rgba(15,23,42,.36)}
+body[data-phone-model="iphone"] nav.bottom,
+body[data-phone-model="android"] nav.bottom{height:calc(74px + env(safe-area-inset-bottom));padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+body[data-phone-model="iphone"] #app,
+body[data-phone-model="android"] #app{padding-top:calc(92px + env(safe-area-inset-top))}
+body[data-phone-model="iphone"] header,
+body[data-phone-model="android"] header{top:env(safe-area-inset-top);padding-top:calc(36px + env(safe-area-inset-top))}
+body[data-phone-model="iphone"] #phoneModelBar,
+body[data-phone-model="android"] #phoneModelBar{position:fixed;top:env(safe-area-inset-top);left:0;right:0;z-index:28}
+@media(display-mode:standalone){
+  body[data-phone-model="iphone"] #phoneModelBar,
+  body[data-phone-model="android"] #phoneModelBar{display:none!important}
+  body[data-phone-model="iphone"] header,
+  body[data-phone-model="android"] header{padding-top:calc(12px + env(safe-area-inset-top))}
+  body[data-phone-model="iphone"] #app,
+  body[data-phone-model="android"] #app{padding-top:calc(62px + env(safe-area-inset-top))}
+}
+@media(min-width:500px){
+  body[data-phone-model="iphone"] #app,
+  body[data-phone-model="android"] #app{
+    width:min(430px,calc(100vw - 24px));
+    margin:10px auto;
+    min-height:calc(100dvh - 20px);
+    padding-top:92px;
+    padding-bottom:84px;
+    border-radius:42px;
+    box-shadow:0 28px 80px rgba(0,0,0,.62),0 0 0 8px #171a24,0 0 0 9.5px rgba(255,255,255,.18);
+    overflow-x:clip;
+    position:relative;
+  }
+  body[data-phone-model="android"] #app{border-radius:32px;box-shadow:0 26px 74px rgba(0,0,0,.62),0 0 0 7px #12151d,0 0 0 8.5px rgba(255,255,255,.16)}
+  body[data-phone-model="iphone"] #phoneModelBar,
+  body[data-phone-model="android"] #phoneModelBar{
+    position:fixed;top:10px;left:50%;right:auto;transform:translateX(-50%);
+    width:min(430px,calc(100vw - 24px));z-index:28;
+    border-radius:42px 42px 0 0;
+  }
+  body[data-phone-model="android"] #phoneModelBar{border-radius:32px 32px 0 0}
+  body[data-phone-model="iphone"] header,
+  body[data-phone-model="android"] header{
+    top:40px;left:50%;right:auto;transform:translateX(-50%);
+    width:min(430px,calc(100vw - 24px));padding:10px 12px;
+  }
+  body[data-phone-model="iphone"] nav.bottom,
+  body[data-phone-model="android"] nav.bottom{
+    bottom:10px;left:50%;right:auto;transform:translateX(-50%);
+    width:min(430px,calc(100vw - 24px));
+    border-radius:0 0 42px 42px;height:74px;padding-bottom:12px;
+  }
+  body[data-phone-model="android"] nav.bottom{border-radius:0 0 32px 32px}
+  body[data-phone-model="iphone"] main,
+  body[data-phone-model="android"] main,
+  body[data-phone-model="iphone"] main:has(#page-dtr:not(.hidden) #dtrPreview:not(.hidden)),
+  body[data-phone-model="android"] main:has(#page-dtr:not(.hidden) #dtrPreview:not(.hidden)){max-width:100%;margin-top:-6px}
+  body[data-phone-model="iphone"] .grid,
+  body[data-phone-model="android"] .grid{grid-template-columns:repeat(2,1fr)}
+  body[data-phone-model="iphone"] .row,
+  body[data-phone-model="android"] .row{grid-template-columns:1fr;gap:0}
+  body[data-phone-model="iphone"] #settingsMenu,
+  body[data-phone-model="android"] #settingsMenu{right:max(14px,calc(50% - 203px))!important;top:92px}
+  body[data-phone-model="iphone"] .sheet,
+  body[data-phone-model="android"] .sheet,
+  body[data-phone-model="iphone"] .app-drawer-sheet,
+  body[data-phone-model="android"] .app-drawer-sheet,
+  body[data-phone-model="iphone"] .dialog .card,
+  body[data-phone-model="android"] .dialog .card,
+  body[data-phone-model="iphone"] .timemark-cam-shell,
+  body[data-phone-model="android"] .timemark-cam-shell{max-width:min(422px,calc(100vw - 24px))}
+  body[data-phone-model="iphone"] .auth-wrap{
+    max-width:430px;border-radius:44px!important;
+    box-shadow:0 28px 80px rgba(0,0,0,.68),0 0 0 8px #171a24,0 0 0 9.5px rgba(255,255,255,.18)!important;
+  }
+  body[data-phone-model="android"] .auth-wrap{
+    max-width:430px;border-radius:32px!important;
+    box-shadow:0 26px 74px rgba(0,0,0,.68),0 0 0 7px #12151d,0 0 0 8.5px rgba(255,255,255,.16)!important;
+  }
+  body[data-phone-model="iphone"] .toast,
+  body[data-phone-model="android"] .toast{bottom:94px;max-width:min(390px,calc(100vw - 36px))}
+}
+@media print{
+  #phoneModelBar,.phone-home-indicator{display:none!important}
+  body[data-phone-model] #app{width:100%!important;margin:0!important;padding:0!important;border-radius:0!important;box-shadow:none!important}
+}
 
 @keyframes ambientPulse{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(1.07);opacity:1}}
 @keyframes ambientDrift{0%{transform:translate3d(-2%,0,0) scale(1)}100%{transform:translate3d(2%,2%,0) scale(1.05)}}
@@ -2270,6 +2484,11 @@ body.light .atmos-pill{background:#edeff4;border-color:#d5dae5;color:#14171c}
 
 <section id="authScreen" class="auth-screen">
   <div class="auth-wrap">
+    <div id="authPhoneBar" class="phone-status-bar">
+      <span class="phone-bar-time">9:41</span>
+      <button class="phone-cutout-btn" type="button" onclick="cyclePhoneModel()" title="Switch Phone Model (iPhone / Android / Full)"><span class="phone-cutout-pill"></span></button>
+      <span class="phone-bar-signals"><span>5G</span><span class="phone-bar-wifi"></span><span class="phone-bar-bat"><i></i></span></span>
+    </div>
     <div class="auth-hero">
       <div class="auth-topbar">
         <button id="authBackBtn" class="auth-circle-nav is-muted" type="button" aria-label="Back to Sign In">
@@ -2403,6 +2622,11 @@ body.light .atmos-pill{background:#edeff4;border-color:#d5dae5;color:#14171c}
 </section>
 
 <div id="app" class="hidden">
+  <div id="phoneModelBar" class="phone-status-bar">
+    <span id="phoneBarTime" class="phone-bar-time">9:41</span>
+    <button id="phoneModelCutoutBtn" class="phone-cutout-btn" type="button" onclick="cyclePhoneModel()" title="Switch Phone Model (iPhone / Android / Full)"><span class="phone-cutout-pill"></span></button>
+    <span class="phone-bar-signals"><span>5G</span><span class="phone-bar-wifi"></span><span class="phone-bar-bat"><i></i></span></span>
+  </div>
   <header>
     <span class="logo-wrap"><svg class="hdr-logo" viewBox="0 0 356 196" role="img" aria-label="EESI Elevators"><use href="#eesiLogo"/></svg><span class="logo-deco" aria-hidden="true"></span></span>
     <div class="brand">EESI<span class="brand-long"> ELEVATORS INC.</span></div>
@@ -2423,8 +2647,15 @@ body.light .atmos-pill{background:#edeff4;border-color:#d5dae5;color:#14171c}
 
     <button id="displaySettingsBtn" class="gray settings-nav-btn" type="button"><span>🎨 Display</span><span>▾</span></button>
     <div id="displaySettingsPanel" class="settings-subpanel hidden">
+      <label for="settingPhoneModel">Phone model style</label>
+      <select id="settingPhoneModel">
+        <option value="auto">Auto (iPhone on iOS / Android on Android)</option>
+        <option value="iphone">📱 iPhone Model (Dynamic Island)</option>
+        <option value="android">🤖 Android Phone Model (Punch-Hole)</option>
+        <option value="full">🖥️ Full Wide / Tablet View</option>
+      </select>
       <label for="settingTheme">Theme</label>
-      <select id="settingTheme"><option value="light">Login Style (Obsidian &amp; White)</option><option value="dark">Obsidian Dark</option></select>
+      <select id="settingTheme"><option value="dark">Atmospheric Night (Last Theme)</option><option value="light">Login Ceramic &amp; Sky</option></select>
       <label for="settingAtmosphere">Background atmosphere</label>
       <select id="settingAtmosphere">
         <option value="auto">Auto (Live GPS Weather, Time &amp; Season)</option>
@@ -3046,8 +3277,9 @@ body.light .atmos-pill{background:#edeff4;border-color:#d5dae5;color:#14171c}
         <div class="row" style="max-width:100%;margin:0 auto 10px;">
           <div class="field">
             <label for="dtrPreviewCutoff">Half-Sheet Cutoff Period (11–25 / 26–10 or Custom)</label>
-            <div style="display:flex;gap:6px;align-items:center;">
-              <select id="dtrPreviewCutoff" style="flex:1;"></select>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <select id="dtrPreviewCutoff" style="flex:1;min-width:170px;"></select>
+              <button id="dtrPreviewAllBtn" class="gray small-btn" type="button" onclick="selectAllDtrCutoff()">📋 Execute All</button>
               <button id="dtrCustomCutoffToggleBtn" class="gray small-btn" type="button" onclick="toggleDtrCustomCutoffBar()">📅 Custom</button>
             </div>
           </div>
@@ -3073,6 +3305,7 @@ body.light .atmos-pill{background:#edeff4;border-color:#d5dae5;color:#14171c}
           </div>
           <div class="inline-actions" style="margin:0;">
             <button class="btn small-btn" type="button" onclick="applyCustomDtrCutoff()">✅ Apply Cut-Off</button>
+            <button class="gray small-btn" type="button" onclick="selectAllDtrCutoff()">📋 Execute All</button>
             <button class="gray small-btn" type="button" onclick="setQuickDtrCustomRange('1-15')">1st–15th</button>
             <button class="gray small-btn" type="button" onclick="setQuickDtrCustomRange('16-end')">16th–End</button>
             <button class="gray small-btn" type="button" onclick="setQuickDtrCustomRange('month')">Whole Month</button>
@@ -3084,7 +3317,8 @@ body.light .atmos-pill{background:#edeff4;border-color:#d5dae5;color:#14171c}
         <div class="dtr-actions">
           <button id="dtrBtnJpeg" class="green" type="button" onclick="downloadDtr()">📷 Download &amp; Share JPEG</button>
           <button id="dtrBtnPrint" class="btn" type="button" onclick="printDtr()">🖨️ Print DTR</button>
-          <button id="dtrBtnPdf" class="gray" type="button" onclick="exportData('dtr',{format:'pdf',clearAfter:true})">📑 Full History PDF</button>
+          <button id="dtrBtnPdf" class="gray" type="button" onclick="exportData('dtr',{format:'pdf',clearAfter:false})">📑 Full History PDF</button>
+          <button id="dtrBtnDelete" class="red" type="button" onclick="deleteCurrentDtrCutoffRecords()">🗑️ Delete DTR Record</button>
         </div>
         <p class="muted" id="dtrExportHint"></p>
       </div>
@@ -3771,6 +4005,7 @@ body.light .atmos-pill{background:#edeff4;border-color:#d5dae5;color:#14171c}
     <button type="button" data-page="units" onclick="go('units')"><span>🛗</span>Units</button>
     <button type="button" data-page="reports" onclick="go('reports')"><span>📄</span>Reports</button>
     <button type="button" data-page="chat" onclick="go('chat')"><span>💬</span>Chat</button>
+    <div id="phoneHomeIndicator" class="phone-home-indicator" aria-hidden="true"></div>
   </nav>
 </div>
 

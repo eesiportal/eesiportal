@@ -35,12 +35,14 @@ import {
 import {
   activateAndroidSoundAndVibration,
   applyDisplaySettings,
+  applyPhoneModel,
   applyTheme,
   applyWatermark,
   checkAppLock,
   clearWatermark,
   closeIosInstallModal,
   closePinSetup,
+  cyclePhoneModel,
   disableBiometricLock,
   dismissAndroidInstallBanner,
   enableBiometricLock,
@@ -226,6 +228,7 @@ import {
   cycleTimemarkZoom,
   deleteAdminMember,
   deleteAllNotices,
+  deleteCurrentDtrCutoffRecords,
   deletePayslipRecord,
   deleteTimeLog,
   deleteTravelBooking,
@@ -352,6 +355,7 @@ import {
   saveUnit,
   saveUnitManual,
   searchTravelOptions,
+  selectAllDtrCutoff,
   selectPayrollQuickCycle,
   selectTimemarkTemplate,
   selectUnitForActions,
@@ -794,6 +798,7 @@ function exposeWindowGlobals(): void {
   Object.assign(window, {
     toggleSettingsMenu,
     toggleTheme,
+    cyclePhoneModel,
     resetDisplaySettings,
     applyWatermark,
     setWatermarkOpacity,
@@ -862,6 +867,7 @@ function exposeWindowGlobals(): void {
     clearDtrAfterExport,
     toggleDtrCustomCutoffBar,
     applyCustomDtrCutoff,
+    selectAllDtrCutoff,
     setQuickDtrCustomRange,
     resetCustomDtrCutoff,
     openEditDtr,
@@ -922,6 +928,7 @@ function exposeWindowGlobals(): void {
     clearSignaturePhoto,
     downloadDtr,
     printDtr,
+    deleteCurrentDtrCutoffRecords,
     switchNoteTab,
     saveNote,
     saveRec,
@@ -1380,8 +1387,9 @@ async function bootInner(session: any): Promise<void> {
   showApp();
   checkAppLock();
   requestNotificationPermission();
-  migrateDefaultLoginStyle();
-  applyTheme(localStorage.getItem("eesi-theme") || "light");
+  restoreLastThemeAndPhoneModel();
+  applyTheme(localStorage.getItem("eesi-theme") || "dark");
+  applyPhoneModel();
   applyDisplaySettings();
   startClock();
   startAutoWeatherSyncLoop();
@@ -1461,10 +1469,11 @@ async function boot(session: any): Promise<void> {
         })
       ).catch(() => {});
       void Promise.resolve(
-        runtime.client.rpc("sync_ui_theme_prefs", {
-          p_theme: localStorage.getItem("eesi-theme") === "dark" ? "obsidian_dark" : "login_ceramic",
-          p_font: localStorage.getItem("eesi-font") || "poppins",
-          p_unified: true,
+        runtime.client.rpc("save_phone_model_and_dtr_prefs", {
+          p_phone_model: localStorage.getItem("eesi-phone-model") || "auto",
+          p_auto_clear: false,
+          p_theme: localStorage.getItem("eesi-theme") === "light" ? "login_ceramic" : "obsidian_dark",
+          p_atmosphere: localStorage.getItem("eesi-atmosphere") || "auto",
         })
       ).catch(() => {});
       void hydrateDtrCutoffPrefFromDb();
@@ -1882,26 +1891,26 @@ export function initEesiApp(): void {
     });
   }
 
-  migrateDefaultLoginStyle();
+  restoreLastThemeAndPhoneModel();
   applyDisplaySettings();
-  applyTheme(localStorage.getItem("eesi-theme") || "light");
+  applyTheme(localStorage.getItem("eesi-theme") || "dark");
+  applyPhoneModel();
   startClock();
   initAlwaysOnLocation();
   startSession();
 }
 
-function migrateDefaultLoginStyle(): void {
+function restoreLastThemeAndPhoneModel(): void {
   try {
-    if (!localStorage.getItem("eesi-login-style-v1")) {
-      const curTheme = localStorage.getItem("eesi-theme");
-      if (!curTheme || curTheme === "dark") {
-        localStorage.setItem("eesi-theme", "light");
+    if (!localStorage.getItem("eesi-theme-restore-v2")) {
+      localStorage.setItem("eesi-theme", "dark");
+      if (!localStorage.getItem("eesi-atmosphere") || localStorage.getItem("eesi-atmosphere") === "off") {
+        localStorage.setItem("eesi-atmosphere", "auto");
       }
-      const curFont = localStorage.getItem("eesi-font");
-      if (!curFont || curFont === "system") {
-        localStorage.setItem("eesi-font", "poppins");
+      if (!localStorage.getItem("eesi-phone-model")) {
+        localStorage.setItem("eesi-phone-model", "auto");
       }
-      localStorage.setItem("eesi-login-style-v1", "1");
+      localStorage.setItem("eesi-theme-restore-v2", "1");
     }
   } catch {}
 }

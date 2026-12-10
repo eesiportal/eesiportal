@@ -2586,7 +2586,165 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.save_dtr_cutoff_pref(TEXT, DATE, DATE) TO authenticated;
 
+/* ============================================================================
+   29. HALF-SHEET COMPACT ZERO-SPACE TABLE & EXECUTE-ALL PREFERENCES
+   ============================================================================ */
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS dtr_halfsheet_compact BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS dtr_halfsheet_execute_all BOOLEAN NOT NULL DEFAULT TRUE;
+
+UPDATE public.user_launcher_prefs
+SET
+  dtr_halfsheet_compact = TRUE,
+  dtr_halfsheet_execute_all = TRUE;
+
+CREATE OR REPLACE FUNCTION public.save_dtr_halfsheet_display_pref(
+  p_compact BOOLEAN DEFAULT TRUE,
+  p_execute_all BOOLEAN DEFAULT TRUE
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+
+  INSERT INTO public.user_launcher_prefs (
+    user_id, dtr_halfsheet_compact, dtr_halfsheet_execute_all, updated_at
+  )
+  VALUES (
+    auth.uid(), COALESCE(p_compact, TRUE), COALESCE(p_execute_all, TRUE), NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    dtr_halfsheet_compact = EXCLUDED.dtr_halfsheet_compact,
+    dtr_halfsheet_execute_all = EXCLUDED.dtr_halfsheet_execute_all,
+    updated_at = NOW();
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.save_dtr_halfsheet_display_pref(BOOLEAN, BOOLEAN) TO authenticated;
+
+/* ============================================================================
+   30. HALF-SHEET SIGNATURE COMPACT WIDTH & EXPORT PARITY PREFERENCES
+   ============================================================================ */
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS dtr_signature_compact BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS dtr_signature_width_px INTEGER NOT NULL DEFAULT 230;
+
+UPDATE public.user_launcher_prefs
+SET
+  dtr_signature_compact = TRUE,
+  dtr_signature_width_px = 230
+WHERE dtr_signature_width_px IS DISTINCT FROM 230
+   OR dtr_signature_compact IS DISTINCT FROM TRUE;
+
+CREATE OR REPLACE FUNCTION public.save_dtr_signature_display_pref(
+  p_compact BOOLEAN DEFAULT TRUE,
+  p_width_px INTEGER DEFAULT 230
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_width INTEGER;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_width := GREATEST(180, LEAST(260, COALESCE(p_width_px, 230)));
+
+  INSERT INTO public.user_launcher_prefs (
+    user_id, dtr_signature_compact, dtr_signature_width_px, updated_at
+  )
+  VALUES (
+    auth.uid(), COALESCE(p_compact, TRUE), v_width, NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    dtr_signature_compact = EXCLUDED.dtr_signature_compact,
+    dtr_signature_width_px = EXCLUDED.dtr_signature_width_px,
+    updated_at = NOW();
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.save_dtr_signature_display_pref(BOOLEAN, INTEGER) TO authenticated;
+
+/* ============================================================================
+   31. DTR MANUAL DELETE (NO AUTO-CLEAR), PHONE MODEL SHELL & RESTORED THEME
+   ============================================================================ */
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS dtr_auto_clear_on_export BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS phone_model_type TEXT NOT NULL DEFAULT 'auto',
+  ADD COLUMN IF NOT EXISTS restored_atmosphere_mode TEXT NOT NULL DEFAULT 'auto';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'chk_user_launcher_prefs_phone_model_type'
+  ) THEN
+    ALTER TABLE public.user_launcher_prefs
+      ADD CONSTRAINT chk_user_launcher_prefs_phone_model_type
+      CHECK (phone_model_type IN ('auto', 'iphone', 'android', 'full'));
+  END IF;
+END $$;
+
+UPDATE public.user_launcher_prefs
+SET
+  dtr_auto_clear_on_export = FALSE,
+  phone_model_type = COALESCE(NULLIF(TRIM(phone_model_type), ''), 'auto'),
+  preferred_app_theme = 'obsidian_dark',
+  restored_atmosphere_mode = COALESCE(NULLIF(TRIM(restored_atmosphere_mode), ''), 'auto');
+
+CREATE OR REPLACE FUNCTION public.save_phone_model_and_dtr_prefs(
+  p_phone_model TEXT DEFAULT 'auto',
+  p_auto_clear BOOLEAN DEFAULT FALSE,
+  p_theme TEXT DEFAULT 'obsidian_dark',
+  p_atmosphere TEXT DEFAULT 'auto'
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_model TEXT;
+  v_theme TEXT;
+  v_atmos TEXT;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_model := LOWER(COALESCE(NULLIF(TRIM(p_phone_model), ''), 'auto'));
+  IF v_model NOT IN ('auto', 'iphone', 'android', 'full') THEN
+    v_model := 'auto';
+  END IF;
+
+  v_theme := CASE WHEN LOWER(COALESCE(p_theme, '')) = 'login_ceramic' THEN 'login_ceramic' ELSE 'obsidian_dark' END;
+  v_atmos := LEFT(COALESCE(NULLIF(TRIM(p_atmosphere), ''), 'auto'), 40);
+
+  INSERT INTO public.user_launcher_prefs (
+    user_id, phone_model_type, dtr_auto_clear_on_export, preferred_app_theme, restored_atmosphere_mode, updated_at
+  )
+  VALUES (
+    auth.uid(), v_model, COALESCE(p_auto_clear, FALSE), v_theme, v_atmos, NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    phone_model_type = EXCLUDED.phone_model_type,
+    dtr_auto_clear_on_export = EXCLUDED.dtr_auto_clear_on_export,
+    preferred_app_theme = EXCLUDED.preferred_app_theme,
+    restored_atmosphere_mode = EXCLUDED.restored_atmosphere_mode,
+    updated_at = NOW();
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.save_phone_model_and_dtr_prefs(TEXT, BOOLEAN, TEXT, TEXT) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';
-
-
-

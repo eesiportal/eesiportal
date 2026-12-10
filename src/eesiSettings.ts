@@ -782,6 +782,58 @@ export function triggerShiftAlert(
 }
 
 /* ==================== THEME & DISPLAY SETTINGS ==================== */
+export type PhoneModelPref = "auto" | "iphone" | "android" | "full";
+
+export function resolvePhoneModel(prefRaw?: string | null): "iphone" | "android" | "full" {
+  const pref = String(prefRaw || localStorage.getItem("eesi-phone-model") || "auto").toLowerCase();
+  if (pref === "iphone" || pref === "android" || pref === "full") return pref;
+  const ua = navigator.userAgent || "";
+  if (/iphone|ipad|ipod|macintosh/i.test(ua)) return "iphone";
+  return "android";
+}
+
+export function applyPhoneModel(prefOverride?: string): "iphone" | "android" | "full" {
+  const raw = String(prefOverride || localStorage.getItem("eesi-phone-model") || "auto").toLowerCase();
+  const cleanPref: PhoneModelPref = (raw === "iphone" || raw === "android" || raw === "full") ? raw : "auto";
+  const resolved = resolvePhoneModel(cleanPref);
+  document.body?.setAttribute("data-phone-model", resolved);
+  const sel = $("settingPhoneModel") as HTMLSelectElement | null;
+  if (sel) sel.value = cleanPref;
+  return resolved;
+}
+
+export function cyclePhoneModel(): void {
+  const cur = resolvePhoneModel();
+  const next: PhoneModelPref = cur === "iphone" ? "android" : cur === "android" ? "full" : "iphone";
+  localStorage.setItem("eesi-phone-model", next);
+  const resolved = applyPhoneModel(next);
+  syncPhoneModelPrefsToDb();
+  toast(
+    resolved === "iphone"
+      ? "📱 iPhone Model active"
+      : resolved === "android"
+        ? "🤖 Android Phone Model active"
+        : "🖥️ Full Wide view active"
+  );
+}
+
+export function syncPhoneModelPrefsToDb(): void {
+  if (!state.userId || !runtime.client || runtime.launcherPrefsTableMissing) return;
+  try {
+    const modelPref = localStorage.getItem("eesi-phone-model") || "auto";
+    const themeKey = localStorage.getItem("eesi-theme") === "light" ? "login_ceramic" : "obsidian_dark";
+    const atmosKey = localStorage.getItem("eesi-atmosphere") || "auto";
+    void Promise.resolve(
+      runtime.client.rpc("save_phone_model_and_dtr_prefs", {
+        p_phone_model: modelPref,
+        p_auto_clear: false,
+        p_theme: themeKey,
+        p_atmosphere: atmosKey,
+      })
+    ).catch(() => {});
+  } catch {}
+}
+
 export function syncUiThemePrefsToDb(): void {
   if (!state.userId || !runtime.client) return;
   try {
@@ -798,7 +850,7 @@ export function syncUiThemePrefsToDb(): void {
 }
 
 export function applyTheme(mode: string): void {
-  const cleanMode = mode === "dark" ? "dark" : "light";
+  const cleanMode = mode === "light" ? "light" : "dark";
   const useLight = cleanMode === "light";
   document.body.classList.toggle("light", useLight);
   const sel = $("settingTheme") as HTMLSelectElement | null;
@@ -806,10 +858,10 @@ export function applyTheme(mode: string): void {
   const headerBtn = $("headerThemeBtn");
   if (headerBtn) {
     headerBtn.textContent = useLight ? "🌙" : "☀️";
-    headerBtn.title = useLight ? "Switch to Obsidian Dark" : "Switch to Login Style (Obsidian & White)";
-    headerBtn.setAttribute("aria-label", useLight ? "Switch to Obsidian Dark" : "Switch to Login Style (Obsidian & White)");
+    headerBtn.title = useLight ? "Switch to Atmospheric Night Theme" : "Switch to Login Ceramic Theme";
+    headerBtn.setAttribute("aria-label", useLight ? "Switch to Atmospheric Night Theme" : "Switch to Login Ceramic Theme");
   }
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#0a0c10");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", useLight ? "#0a0c10" : "#061124");
 }
 
 export function toggleTheme(): void {
@@ -819,6 +871,7 @@ export function toggleTheme(): void {
   applyTheme(next);
   applyAmbientSessionBackground();
   syncUiThemePrefsToDb();
+  syncPhoneModelPrefsToDb();
 }
 
 export function applyDisplaySettings(): void {
@@ -876,6 +929,7 @@ export function applyDisplaySettings(): void {
   runtime.atmosphereSession = atmosPref;
   const sa = $("settingAtmosphere") as HTMLSelectElement | null;
   if (sa) sa.value = atmosPref;
+  applyPhoneModel();
   applyAmbientSessionBackground();
   applyWatermark();
 }
@@ -930,12 +984,13 @@ export function clearWatermark(): void {
 }
 
 export function resetDisplaySettings(): void {
-  ["eesi-font", "eesi-font-weight", "eesi-font-style", "eesi-text-size", "eesi-compact", "eesi-theme", "eesi-atmosphere"].forEach(k => localStorage.removeItem(k));
+  ["eesi-font", "eesi-font-weight", "eesi-font-style", "eesi-text-size", "eesi-compact", "eesi-theme", "eesi-atmosphere", "eesi-phone-model"].forEach(k => localStorage.removeItem(k));
   clearWatermark();
-  applyTheme("light");
+  applyTheme("dark");
   applyDisplaySettings();
   syncUiThemePrefsToDb();
-  toast("Display settings reset to Login Style");
+  syncPhoneModelPrefsToDb();
+  toast("Display settings restored to Atmospheric Theme & Phone Model");
 }
 
 /* ==================== APP LOCK (6-DIGIT PIN & BIOMETRIC WEBAUTHN) ==================== */
@@ -1695,6 +1750,10 @@ export function startClock(): void {
         el.textContent = nextStr;
       }
     }
+    const barTimeStr = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s*[ap]m/i, "");
+    document.querySelectorAll<HTMLElement>(".phone-bar-time").forEach(node => {
+      if (node.textContent !== barTimeStr) node.textContent = barTimeStr;
+    });
     applyAmbientSessionBackground();
   };
   tick(true);
@@ -2124,17 +2183,25 @@ export function initSettingsWiring(): void {
     localStorage.setItem("eesi-font-style", ($("settingStyle") as HTMLSelectElement).value);
     applyDisplaySettings();
   });
+  $("settingPhoneModel")?.addEventListener("change", () => {
+    const val = ($("settingPhoneModel") as HTMLSelectElement).value;
+    localStorage.setItem("eesi-phone-model", val);
+    applyPhoneModel(val);
+    syncPhoneModelPrefsToDb();
+  });
   $("settingTheme")?.addEventListener("change", () => {
     const val = ($("settingTheme") as HTMLSelectElement).value;
     localStorage.setItem("eesi-theme", val);
     applyTheme(val);
     applyAmbientSessionBackground();
     syncUiThemePrefsToDb();
+    syncPhoneModelPrefsToDb();
   });
   $("settingAtmosphere")?.addEventListener("change", () => {
     const val = ($("settingAtmosphere") as HTMLSelectElement).value;
     localStorage.setItem("eesi-atmosphere", val);
     applyDisplaySettings();
+    syncPhoneModelPrefsToDb();
     renderLiveWeatherCard();
   });
 

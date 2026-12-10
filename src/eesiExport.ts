@@ -439,10 +439,6 @@ function formatPdfTime12h(t: string | null | undefined): string {
 }
 
 export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): Promise<void> {
-  if (opts?.clearAfter && hooks.canRunDtrThreeStepPdf && !hooks.canRunDtrThreeStepPdf()) {
-    toast("Full History PDF already used (1 click per button).");
-    return;
-  }
   const pickedUid = isManager() && val("dtrPreviewEmployee") ? val("dtrPreviewEmployee") : String(state.userId || "");
   const rawList = isManager() && !opts?.clearAfter
     ? [...(state.dtrs || [])]
@@ -476,8 +472,8 @@ export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): 
 
     const pageW = doc.internal.pageSize.getWidth();
     const pageH = doc.internal.pageSize.getHeight();
-    const marginX = 11;
-    const contentW = pageW - marginX * 2; // 275mm
+    const marginX = 8;
+    const contentW = pageW - marginX * 2; // 281mm edge-to-edge
 
     const groups = new Map<string, any[]>();
     list.forEach(d => {
@@ -524,16 +520,17 @@ export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): 
           : null;
         const hasDailyOt = Boolean(dayBd && dayBd.finalOtMins > 0);
 
+        const cleanPdfCell = (v: unknown) => String(v || "").replace(/\s+/g, " ").trim();
         const tIn = formatPdfTime12h(d.time_in);
         const tOut = formatPdfTime12h(d.time_out);
-        const timeRange = (tIn && tOut) ? `${tIn} - ${tOut}` : (tIn || tOut || "—");
-        const desc = [meta.cleanJob, meta.unitName ? `(${meta.unitName})` : ""].filter(Boolean).join(" ") || meta.unitName || "";
-        const approvedTxt = meta.approvedBy ||
-          (isSunday ? "SUNDAY DUTY" : ((hasDailyOt || calculateOtMinutes(d.time_in, d.time_out, ruleOpts) > 0) ? "EXTEND" : ""));
+        const timeRange = (tIn && tOut) ? `${tIn}-${tOut}` : (tIn || tOut || "—");
+        const desc = cleanPdfCell([meta.cleanJob, meta.unitName ? `(${meta.unitName})` : ""].filter(Boolean).join(" ") || meta.unitName || "");
+        const approvedTxt = cleanPdfCell(meta.approvedBy ||
+          (isSunday ? "SUNDAY DUTY" : ((hasDailyOt || calculateOtMinutes(d.time_in, d.time_out, ruleOpts) > 0) ? "EXTEND" : "")));
 
         return [
-          fmtHalfSheetDate(d.work_date) || "",
-          String(d.location || ""),
+          cleanPdfCell(fmtHalfSheetDate(d.work_date)),
+          cleanPdfCell(d.location),
           desc,
           timeRange,
           approvedTxt,
@@ -541,10 +538,10 @@ export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): 
       });
 
       autoTable(doc, {
-        startY: 14,
-        margin: { left: marginX, right: marginX, bottom: 26 },
+        startY: 10,
+        margin: { left: marginX, right: marginX, bottom: 20 },
         head: [
-          [{ content: "DAILY TIME RECORD & AUTHORITY TO CONDUCT OVERTIME", colSpan: 5, styles: { font: "times", fontStyle: "bold", fontSize: 15, halign: "center", valign: "middle", cellPadding: { top: 2.5, bottom: 2.5, left: 2, right: 2 } } }],
+          [{ content: "DAILY TIME RECORD & AUTHORITY TO CONDUCT OVERTIME", colSpan: 5, styles: { font: "times", fontStyle: "bold", fontSize: 14.5, halign: "center", valign: "middle", cellPadding: { top: 1.8, bottom: 1.8, left: 1.5, right: 1.5 } } }],
           [
             { content: "DATE", styles: { font: "times", fontStyle: "bolditalic", fontSize: 9.5 } },
             { content: "LOCATION", styles: { font: "times", fontStyle: "bolditalic", fontSize: 9.5 } },
@@ -560,7 +557,7 @@ export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): 
           font: "times",
           fontStyle: "bold",
           fontSize: 9.5,
-          cellPadding: { top: 1.7, bottom: 1.7, left: 2.2, right: 2.2 },
+          cellPadding: { top: 1.1, bottom: 1.1, left: 1.5, right: 1.5 },
           textColor: [0, 0, 0],
           fillColor: [255, 255, 255],
           lineColor: [0, 0, 0],
@@ -592,20 +589,33 @@ export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): 
         sigY = 28;
       }
 
-      const sigW = 88;
+      const sigW = 62;
       const sigX = marginX;
       const isOwn = String(uid) === String(state.userId || "");
       const sigUrl = isOwn ? String(runtime.activeDtrSigDataUrl || "") : "";
       if (sigUrl && sigUrl.startsWith("data:image/")) {
         try {
           const fmt = sigUrl.startsWith("data:image/png") ? "PNG" : "JPEG";
-          doc.addImage(sigUrl, fmt, sigX + (sigW - 46) / 2, sigY - 12.5, 46, 15.5);
+          const dims = await new Promise<{ w: number; h: number } | null>(resolve => {
+            const img = new Image();
+            img.onload = () => resolve({ w: img.naturalWidth || 0, h: img.naturalHeight || 0 });
+            img.onerror = () => resolve(null);
+            img.src = sigUrl;
+          });
+          let drawW = 38;
+          let drawH = 13;
+          if (dims && dims.w > 0 && dims.h > 0) {
+            const fit = Math.min(38 / dims.w, 13.5 / dims.h);
+            drawW = Math.max(8, dims.w * fit);
+            drawH = Math.max(5, dims.h * fit);
+          }
+          doc.addImage(sigUrl, fmt, sigX + (sigW - drawW) / 2, sigY - drawH + 1.5, drawW, drawH);
         } catch {}
       }
 
       const empName = (profileName(uid) || state.profile?.full_name || state.email || "EMPLOYEE").toUpperCase();
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(10);
+      doc.setFontSize(empName.length > 26 ? 8.5 : 9.5);
       doc.setTextColor(0, 0, 0);
       doc.text(empName, sigX + sigW / 2, sigY + 1.5, { align: "center" });
 
@@ -615,23 +625,13 @@ export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): 
       doc.line(sigX, sigY + 4.2, sigX + sigW, sigY + 4.2);
 
       doc.setFont("helvetica", "bolditalic");
-      doc.setFontSize(8.5);
-      doc.text("Signature Over Printed Name of Employee", sigX + sigW / 2, sigY + 8.4, { align: "center" });
+      doc.setFontSize(8);
+      doc.text("Signature Over Printed Name of Employee", sigX + sigW / 2, sigY + 8.2, { align: "center" });
     }
 
     const filename = `eesi-dtr-${stamp()}.pdf`;
     doc.save(filename);
-    if (opts?.clearAfter) {
-      const exportedIds = list.map(d => String(d.id));
-      if (hooks.completeDtrExportStep) {
-        await hooks.completeDtrExportStep("pdf", exportedIds);
-      } else {
-        await hooks.clearDtrAfterExport?.(exportedIds);
-        toast("Exported " + filename + " and cleared DTR");
-      }
-    } else {
-      toast("Exported " + filename);
-    }
+    toast("Exported " + filename);
   } catch (err: any) {
     console.error("DTR PDF export failed:", err);
     toast("PDF export failed: " + (err?.message || err));

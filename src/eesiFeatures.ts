@@ -804,11 +804,12 @@ function getCurrentFillDtrDraft(): {
   const approvedBy = val("dtrApprovedBy").trim();
   const nightshiftRepair = Boolean(($("dtrNightshiftOrRepair") as HTMLInputElement | null)?.checked);
   const otRequested = Boolean(($("dtrOvertimeApproved") as HTMLInputElement | null)?.checked) || nightshiftRepair || Boolean(approvedBy);
-  const halfDate = fmtHalfSheetDate(workDate);
-  const desc = [cleanJob, unitName ? `(${unitName})` : ""].filter(Boolean).join(" ") || unitName || "";
+  const cleanCell = (v: unknown) => String(v || "").replace(/\s+/g, " ").trim();
+  const halfDate = cleanCell(fmtHalfSheetDate(workDate));
+  const desc = cleanCell([cleanJob, unitName ? `(${unitName})` : ""].filter(Boolean).join(" ") || unitName || "");
   const tIn = fmtTime12h(timeIn);
   const tOut = fmtTime12h(timeOut);
-  const timeRange = (tIn && tOut) ? `${tIn} - ${tOut}` : (tIn || tOut || "—");
+  const timeRange = (tIn && tOut) ? `${tIn}-${tOut}` : (tIn || tOut || "—");
   const isSun = workDate ? isSundayDate(workDate) : false;
   const bd = timeIn && timeOut
     ? calculateShiftBreakdown(timeIn, timeOut, null, {
@@ -4888,6 +4889,13 @@ export function syncDtrCustomCutoffUi(): void {
   const activePeriod = parseDtrCutoffKey(activeKey);
   const isCustomActive = Boolean(activePeriod && activePeriod.cycleType === "custom");
 
+  const allBtn = $("dtrPreviewAllBtn");
+  if (allBtn) {
+    const isAll = activeKey === "all";
+    allBtn.classList.toggle("btn", isAll);
+    allBtn.classList.toggle("gray", !isAll);
+    allBtn.textContent = isAll ? "📋 Execute All ✓" : "📋 Execute All";
+  }
   if (bar) bar.classList.toggle("hidden", !runtime.dtrCustomCutoffOpen);
   if (toggleBtn) {
     toggleBtn.classList.toggle("btn", isCustomActive || runtime.dtrCustomCutoffOpen);
@@ -4903,6 +4911,41 @@ export function syncDtrCustomCutoffUi(): void {
   if (endEl && !endEl.value) {
     endEl.value = activePeriod?.endDate || localDateKey(new Date());
   }
+}
+
+export function selectAllDtrCutoff(): void {
+  const saved = readStoredCustomDtrCutoff();
+  if (saved) writeStoredCustomDtrCutoff({ ...saved, active: false });
+  runtime.dtrCustomCutoffOpen = false;
+  runtime.dtrCutoffKey = "all";
+  syncDtrHalfsheetPrefToDb(true, true);
+  renderDtr();
+  buildDtrPaper();
+  toast("Showing all DTR entries in Half-Sheet table");
+}
+
+function syncDtrHalfsheetPrefToDb(compact = true, executeAll = true): void {
+  if (!state.userId || !runtime.client || runtime.launcherPrefsTableMissing) return;
+  try {
+    void Promise.resolve(
+      runtime.client.rpc("save_dtr_halfsheet_display_pref", {
+        p_compact: compact,
+        p_execute_all: executeAll,
+      })
+    ).catch(() => {});
+  } catch {}
+}
+
+function syncDtrSignaturePrefToDb(compact = true, widthPx = 230): void {
+  if (!state.userId || !runtime.client || runtime.launcherPrefsTableMissing) return;
+  try {
+    void Promise.resolve(
+      runtime.client.rpc("save_dtr_signature_display_pref", {
+        p_compact: compact,
+        p_width_px: widthPx,
+      })
+    ).catch(() => {});
+  } catch {}
 }
 
 export function toggleDtrCustomCutoffBar(forceOpen?: boolean): void {
@@ -6904,6 +6947,7 @@ function buildDtrPaper(): void {
     dayMetaMap.set(dayKey, cur);
   });
 
+  const cleanCell = (v: unknown): string => String(v || "").replace(/\s+/g, " ").trim();
   const savedBody = rows.map(d => {
     const meta = parseDtrJobMeta(d.job, d.approved_by, d.nightshift_repair);
     const isSunday = isSundayDate(d.work_date);
@@ -6921,13 +6965,14 @@ function buildDtrPaper(): void {
     const hasDailyOt = Boolean(dayBd && dayBd.finalOtMins > 0);
     const tIn = fmtTime12h(d.time_in);
     const tOut = fmtTime12h(d.time_out);
-    const timeRange = (tIn && tOut) ? `${tIn} - ${tOut}` : (tIn || tOut || "—");
-    const desc = [meta.cleanJob, meta.unitName ? `(${meta.unitName})` : ""].filter(Boolean).join(" ") || meta.unitName || "";
-    const approvedTxt = meta.approvedBy ||
-      (isSunday ? "SUNDAY DUTY" : ((hasDailyOt || calculateOtMinutes(d.time_in, d.time_out, ruleOpts) > 0) ? "EXTEND" : ""));
+    const timeRange = (tIn && tOut) ? `${tIn}-${tOut}` : (tIn || tOut || "—");
+    const loc = cleanCell(d.location);
+    const desc = cleanCell([meta.cleanJob, meta.unitName ? `(${meta.unitName})` : ""].filter(Boolean).join(" ") || meta.unitName || "");
+    const approvedTxt = cleanCell(meta.approvedBy ||
+      (isSunday ? "SUNDAY DUTY" : ((hasDailyOt || calculateOtMinutes(d.time_in, d.time_out, ruleOpts) > 0) ? "EXTEND" : "")));
     return '<tr class="clickable" data-edit-dtr="' + esc(d.id) + '" title="Tap to edit DTR entry">' +
-      "<td>" + esc(fmtHalfSheetDate(d.work_date)) + "</td>" +
-      "<td>" + esc(d.location || "") + "</td>" +
+      "<td>" + esc(cleanCell(fmtHalfSheetDate(d.work_date))) + "</td>" +
+      "<td>" + esc(loc) + "</td>" +
       '<td class="dp-desc-cell">' + esc(desc) + "</td>" +
       '<td class="dp-time-cell">' + esc(timeRange) + "</td>" +
       "<td>" + esc(approvedTxt) + "</td></tr>";
@@ -6941,11 +6986,11 @@ function buildDtrPaper(): void {
   const showDraftRow = isOwn && draft.hasDraft && draftMatchesCutoff;
   const draftRowHtml = showDraftRow
     ? '<tr class="clickable dp-draft-row" onclick="dtrTab(\'fill\')" title="Live unsaved Fill DTR input — tap to edit or save">' +
-      "<td>" + esc(draft.halfDate) + "</td>" +
-      "<td>" + esc(draft.location) + "</td>" +
-      '<td class="dp-desc-cell">' + esc(draft.desc) + ' <small style="opacity:.75;">(Draft)</small></td>' +
-      '<td class="dp-time-cell">' + esc(draft.timeRange) + "</td>" +
-      "<td>" + esc(draft.approvedDisplay) + "</td></tr>"
+      "<td>" + esc(cleanCell(draft.halfDate)) + "</td>" +
+      "<td>" + esc(cleanCell(draft.location)) + "</td>" +
+      '<td class="dp-desc-cell">' + esc(cleanCell(draft.desc)) + ' <small style="opacity:.75;">(Draft)</small></td>' +
+      '<td class="dp-time-cell">' + esc(cleanCell(draft.timeRange)) + "</td>" +
+      "<td>" + esc(cleanCell(draft.approvedDisplay)) + "</td></tr>"
     : "";
 
   const draftSyncBar = $("dtrDraftSyncBar");
@@ -6968,7 +7013,7 @@ function buildDtrPaper(): void {
   const paper = $("dtrPaper");
   if (paper) {
     paper.innerHTML =
-      '<table class="dp-table">' +
+      '<table class="dp-table" cellspacing="0" cellpadding="0">' +
       '<tr><th colspan="5" class="dp-sheet-title">DAILY TIME RECORD &amp; AUTHORITY TO CONDUCT OVERTIME</th></tr>' +
       '<tr class="dp-col-head">' +
       '<th style="width:11%">DATE</th>' +
@@ -8663,14 +8708,7 @@ export async function captureTimemarkPhoto(): Promise<void> {
   }
 }
 
-type DtrExportStep = "jpeg" | "print" | "pdf";
-interface DtrThreeStepState {
-  jpeg: boolean;
-  print: boolean;
-  pdf: boolean;
-}
-const dtrThreeStepMemory: Record<string, DtrThreeStepState> = {};
-const dtrThreeStepBusy: Record<DtrExportStep, boolean> = { jpeg: false, print: false, pdf: false };
+const dtrExportBusy: { jpeg: boolean; print: boolean; pdf: boolean; del: boolean } = { jpeg: false, print: false, pdf: false, del: false };
 
 function getCurrentPreviewEmployeeId(): string {
   return isManager() && val("dtrPreviewEmployee") ? val("dtrPreviewEmployee") : String(state.userId || "");
@@ -8683,46 +8721,8 @@ function getCurrentPreviewExportedIds(): string[] {
   return rows.map(d => String(d.id)).filter(Boolean);
 }
 
-function getDtrThreeStepKey(): string {
-  return `eesi-dtr-3step:${getCurrentPreviewEmployeeId()}:${getActiveDtrCutoffKey()}`;
-}
-
-function readDtrThreeStepState(): DtrThreeStepState {
-  const key = getDtrThreeStepKey();
-  if (dtrThreeStepMemory[key]) return { ...dtrThreeStepMemory[key] };
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      const p = JSON.parse(raw);
-      const next: DtrThreeStepState = { jpeg: !!p?.jpeg, print: !!p?.print, pdf: !!p?.pdf };
-      dtrThreeStepMemory[key] = next;
-      return { ...next };
-    }
-  } catch {}
-  return { jpeg: false, print: false, pdf: false };
-}
-
-function writeDtrThreeStepState(st: DtrThreeStepState, keyOverride?: string): void {
-  const key = keyOverride || getDtrThreeStepKey();
-  dtrThreeStepMemory[key] = { ...st };
-  try {
-    localStorage.setItem(key, JSON.stringify(st));
-  } catch {}
-}
-
-function clearDtrThreeStepState(keyOverride?: string): void {
-  const key = keyOverride || getDtrThreeStepKey();
-  delete dtrThreeStepMemory[key];
-  try {
-    localStorage.removeItem(key);
-  } catch {}
-}
-
 export function canRunDtrThreeStepPdf(): boolean {
-  const ids = getCurrentPreviewExportedIds();
-  if (!ids.length) return true;
-  if (dtrThreeStepBusy.pdf) return false;
-  return !readDtrThreeStepState().pdf;
+  return !dtrExportBusy.pdf;
 }
 
 export function syncDtrThreeStepUi(): void {
@@ -8730,82 +8730,84 @@ export function syncDtrThreeStepUi(): void {
   const jpegBtn = $("dtrBtnJpeg") as HTMLButtonElement | null;
   const printBtn = $("dtrBtnPrint") as HTMLButtonElement | null;
   const pdfBtn = $("dtrBtnPdf") as HTMLButtonElement | null;
+  const delBtn = $("dtrBtnDelete") as HTMLButtonElement | null;
   const hint = $("dtrExportHint");
 
-  if (!ids.length) {
-    clearDtrThreeStepState();
-    if (jpegBtn) { jpegBtn.disabled = false; jpegBtn.textContent = "📷 Download & Share JPEG"; }
-    if (printBtn) { printBtn.disabled = false; printBtn.textContent = "🖨️ Print DTR"; }
-    if (pdfBtn) { pdfBtn.disabled = false; pdfBtn.textContent = "📑 Full History PDF"; }
-    if (hint) hint.textContent = "No DTR entries in this cutoff period.";
-    return;
-  }
-
-  const st = readDtrThreeStepState();
   if (jpegBtn) {
-    jpegBtn.disabled = st.jpeg || dtrThreeStepBusy.jpeg;
-    jpegBtn.textContent = st.jpeg ? "✓ JPEG Done (1/1)" : "📷 Download & Share JPEG";
+    jpegBtn.disabled = dtrExportBusy.jpeg || !ids.length;
+    jpegBtn.textContent = "📷 Download & Share JPEG";
   }
   if (printBtn) {
-    printBtn.disabled = st.print || dtrThreeStepBusy.print;
-    printBtn.textContent = st.print ? "✓ Print Done (1/1)" : "🖨️ Print DTR";
+    printBtn.disabled = dtrExportBusy.print || !ids.length;
+    printBtn.textContent = "🖨️ Print DTR";
   }
   if (pdfBtn) {
-    pdfBtn.disabled = st.pdf || dtrThreeStepBusy.pdf;
-    pdfBtn.textContent = st.pdf ? "✓ PDF Done (1/1)" : "📑 Full History PDF";
+    pdfBtn.disabled = dtrExportBusy.pdf || !ids.length;
+    pdfBtn.textContent = "📑 Full History PDF";
   }
-
+  if (delBtn) {
+    delBtn.disabled = dtrExportBusy.del || !ids.length;
+    delBtn.textContent = dtrExportBusy.del ? "Deleting…" : "🗑️ Delete DTR Record";
+  }
   if (hint) {
-    const doneCount = [st.jpeg, st.print, st.pdf].filter(Boolean).length;
-    const remaining: string[] = [];
-    if (!st.jpeg) remaining.push("Download & Share JPEG");
-    if (!st.print) remaining.push("Print DTR");
-    if (!st.pdf) remaining.push("Full History PDF");
-    hint.textContent = doneCount === 0
-      ? "1 click per button (0/3 done) — DTR automatically clears once all 3 buttons are clicked."
-      : `Export progress: ${doneCount}/3 done (Remaining: ${remaining.join(", ")}) — DTR automatically clears at 3/3.`;
+    hint.textContent = !ids.length
+      ? "No DTR entries in this cutoff period."
+      : "Download JPEG, Print, or export PDF anytime. Tap Delete DTR Record only if you want to remove these records.";
   }
 }
 
-export async function completeDtrExportStep(step: DtrExportStep, exportedIds?: string[], keyOverride?: string): Promise<void> {
-  const key = keyOverride || getDtrThreeStepKey();
-  const st = readDtrThreeStepState();
-  st[step] = true;
-  writeDtrThreeStepState(st, key);
+export async function completeDtrExportStep(_step?: "jpeg" | "print" | "pdf", _exportedIds?: string[], _keyOverride?: string): Promise<void> {
   syncDtrThreeStepUi();
-
-  if (st.jpeg && st.print && st.pdf) {
-    clearDtrThreeStepState(key);
-    await clearDtrAfterExport(exportedIds);
-    syncDtrThreeStepUi();
-    toast("All 3 exports done (3/3) — DTR cleared automatically");
-    return;
-  }
-
-  const doneCount = [st.jpeg, st.print, st.pdf].filter(Boolean).length;
-  const remaining: string[] = [];
-  if (!st.jpeg) remaining.push("JPEG");
-  if (!st.print) remaining.push("Print");
-  if (!st.pdf) remaining.push("Full History PDF");
-  toast(`Completed (${doneCount}/3). Remaining: ${remaining.join(", ")}`);
 }
 
 export async function clearDtrAfterExport(ids?: string[]): Promise<void> {
   const targetIds = [...new Set((ids && ids.length ? ids : getCurrentPreviewExportedIds()).map(String).filter(Boolean))];
   if (targetIds.length && runtime.client && navigator.onLine) {
-    try {
-      const { error } = await runtime.client.from("dtr_entries").delete().in("id", targetIds);
-      if (error) {
-        for (const id of targetIds) {
-          await runtime.client.from("dtr_entries").delete().eq("id", id);
-        }
+    const { error } = await runtime.client.from("dtr_entries").delete().in("id", targetIds);
+    if (error) {
+      for (const id of targetIds) {
+        const res = await runtime.client.from("dtr_entries").delete().eq("id", id);
+        if (res.error) throw res.error;
       }
-      suppressNotifications();
-      await loadDtrs();
-    } catch {}
+    }
+    suppressNotifications();
+    await loadDtrs();
   }
   clearDtrForm();
+  renderDtr();
   buildDtrPaper();
+}
+
+export async function deleteCurrentDtrCutoffRecords(): Promise<void> {
+  const targetIds = getCurrentPreviewExportedIds();
+  if (!targetIds.length) {
+    toast("No DTR records in this cutoff period to delete.");
+    return;
+  }
+  if (!navigator.onLine) {
+    toast("Internet connection is required to delete DTR records.");
+    return;
+  }
+  const pickedUid = getCurrentPreviewEmployeeId();
+  const who = employeeDisplayName(pickedUid);
+  const cutoffLabel = parseDtrCutoffKey(getActiveDtrCutoffKey())?.label || "this Half-Sheet view";
+  const ok = await confirmDialog(
+    `Delete ${targetIds.length} DTR record(s) for ${who} (${cutoffLabel})? This cannot be undone.`,
+    "Delete DTR Record"
+  );
+  if (!ok) return;
+
+  dtrExportBusy.del = true;
+  syncDtrThreeStepUi();
+  try {
+    await clearDtrAfterExport(targetIds);
+    toast(`Deleted ${targetIds.length} DTR record(s)`);
+  } catch (err: any) {
+    toast("Could not delete DTR record(s): " + (err?.message || err));
+  } finally {
+    dtrExportBusy.del = false;
+    syncDtrThreeStepUi();
+  }
 }
 
 export async function downloadDtr(): Promise<void> {
@@ -8813,14 +8815,9 @@ export async function downloadDtr(): Promise<void> {
   if (!paper) return;
   const exportedIds = getCurrentPreviewExportedIds();
   if (!exportedIds.length) { toast("No DTR entries for this cutoff period."); return; }
-  const stepKey = getDtrThreeStepKey();
-  if (dtrThreeStepBusy.jpeg || readDtrThreeStepState().jpeg) {
-    toast("Download & Share JPEG already used (1 click per button).");
-    syncDtrThreeStepUi();
-    return;
-  }
+  if (dtrExportBusy.jpeg) return;
   if (!window.html2canvas) { toast("Image export library is still loading. Try again in a moment."); return; }
-  dtrThreeStepBusy.jpeg = true;
+  dtrExportBusy.jpeg = true;
   syncDtrThreeStepUi();
 
   let sandbox: HTMLDivElement | null = null;
@@ -8831,7 +8828,7 @@ export async function downloadDtr(): Promise<void> {
     sandbox.style.top = "0";
     sandbox.style.width = "1120px";
     sandbox.style.background = "#ffffff";
-    sandbox.style.padding = "18px 22px 24px";
+    sandbox.style.padding = "8px 10px 10px";
     sandbox.style.boxSizing = "border-box";
     sandbox.style.zIndex = "-1";
 
@@ -8845,6 +8842,12 @@ export async function downloadDtr(): Promise<void> {
     clone.style.boxShadow = "none";
     clone.innerHTML = paper.innerHTML;
     clone.querySelectorAll(".dp-draft-row").forEach(el => el.remove());
+    const signBox = clone.querySelector<HTMLElement>(".dp-employee-sign");
+    if (signBox) {
+      signBox.style.width = "230px";
+      signBox.style.minWidth = "0";
+      signBox.style.maxWidth = "230px";
+    }
     sandbox.appendChild(clone);
     document.body.appendChild(sandbox);
 
@@ -8853,6 +8856,15 @@ export async function downloadDtr(): Promise<void> {
       img.onload = () => res();
       img.onerror = () => res();
     })));
+    imgs.forEach(img => {
+      const natW = Number(img.naturalWidth || 0);
+      const natH = Number(img.naturalHeight || 0);
+      if (natW > 0 && natH > 0) {
+        const fit = Math.min(145 / natW, 50 / natH);
+        img.style.width = `${Math.max(24, Math.round(natW * fit))}px`;
+        img.style.height = `${Math.max(16, Math.round(natH * fit))}px`;
+      }
+    });
 
     const canvas = await window.html2canvas(sandbox, {
       backgroundColor: "#ffffff",
@@ -8880,12 +8892,13 @@ export async function downloadDtr(): Promise<void> {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     }
-    await completeDtrExportStep("jpeg", exportedIds, stepKey);
+    syncDtrSignaturePrefToDb(true, 230);
+    toast(shared ? "Shared DTR JPEG" : "Downloaded DTR JPEG");
   } catch (err: any) {
     toast(err?.message || "Could not export.");
   } finally {
     if (sandbox) sandbox.remove();
-    dtrThreeStepBusy.jpeg = false;
+    dtrExportBusy.jpeg = false;
     syncDtrThreeStepUi();
   }
 }
@@ -8893,13 +8906,8 @@ export async function downloadDtr(): Promise<void> {
 export function printDtr(): void {
   const exportedIds = getCurrentPreviewExportedIds();
   if (!exportedIds.length) { toast("No DTR entries for this cutoff period."); return; }
-  const stepKey = getDtrThreeStepKey();
-  if (dtrThreeStepBusy.print || readDtrThreeStepState().print) {
-    toast("Print DTR already used (1 click per button).");
-    syncDtrThreeStepUi();
-    return;
-  }
-  dtrThreeStepBusy.print = true;
+  if (dtrExportBusy.print) return;
+  dtrExportBusy.print = true;
   syncDtrThreeStepUi();
   document.body.classList.remove("printing-leave", "printing-payslip");
   document.body.classList.add("printing-dtr");
@@ -8908,8 +8916,8 @@ export function printDtr(): void {
     if (completed) return;
     completed = true;
     document.body.classList.remove("printing-dtr");
-    dtrThreeStepBusy.print = false;
-    void completeDtrExportStep("print", exportedIds, stepKey);
+    dtrExportBusy.print = false;
+    syncDtrThreeStepUi();
   };
   window.addEventListener("afterprint", finalizePrint, { once: true });
   window.print();
