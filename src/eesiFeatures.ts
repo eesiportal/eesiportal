@@ -10,6 +10,7 @@ import {
   UNIT_MANUAL_DEFAULTS,
   applyRandomOpenStyle,
   avatarHtml,
+  buildCustomDtrCutoffPeriod,
   buildDtrJobWithApproval,
   buildLeaveReasonWithMeta,
   buildPayslipAppNoticeBody,
@@ -50,6 +51,7 @@ import {
   getSiteThumbnailUrl,
   hooks,
   isAdmin,
+  isDateInDtrCutoff,
   isHiddenSystemNotice,
   isImageFile,
   isImageUrl,
@@ -62,6 +64,7 @@ import {
   localDateKey,
   openPhotoPreview,
   openSheet,
+  parseDtrCutoffKey,
   parseDtrJobMeta,
   parseLeaveMeta,
   parseRecMeta,
@@ -72,6 +75,7 @@ import {
   prepareImageFile,
   profileName,
   profileOf,
+  readStoredCustomDtrCutoff,
   renderUserLeaveBalanceHtml,
   resetPasswordVisibilities,
   resolvePayrollDtrWindow,
@@ -87,6 +91,7 @@ import {
   toast,
   todayIso,
   val,
+  writeStoredCustomDtrCutoff,
 } from "./eesiTypes";
 import {
   createSiteAutoSnapshotFile,
@@ -4829,18 +4834,161 @@ function renderDtrPreviewEmployeeOptions(): void {
 
 function getActiveDtrCutoffKey(): string {
   if (!runtime.dtrCutoffKey) {
-    runtime.dtrCutoffKey = getDtrCutoffForDate(localDateKey(new Date())).key;
+    const saved = readStoredCustomDtrCutoff();
+    const custom = saved?.active ? buildCustomDtrCutoffPeriod(saved.startDate, saved.endDate) : null;
+    runtime.dtrCutoffKey = custom ? custom.key : getDtrCutoffForDate(localDateKey(new Date())).key;
   }
   return runtime.dtrCutoffKey;
 }
 
-function renderDtrCutoffOptions(): void {
-  const periods = listAvailableDtrCutoffs(state.dtrs || []);
+function syncDtrCutoffPrefToDb(mode: "preset" | "custom", startDate: string | null, endDate: string | null): void {
+  if (!state.userId || !runtime.client || runtime.launcherPrefsTableMissing) return;
+  try {
+    void Promise.resolve(
+      runtime.client.rpc("save_dtr_cutoff_pref", {
+        p_mode: mode,
+        p_start: startDate,
+        p_end: endDate,
+      })
+    ).catch(() => {});
+  } catch {}
+}
+
+export async function hydrateDtrCutoffPrefFromDb(): Promise<void> {
+  if (!state.userId || !runtime.client || runtime.launcherPrefsTableMissing) return;
+  if (readStoredCustomDtrCutoff()) return;
+  try {
+    const { data, error } = await runtime.client
+      .from("user_launcher_prefs")
+      .select("dtr_cutoff_mode, dtr_custom_cutoff_start, dtr_custom_cutoff_end")
+      .eq("user_id", state.userId)
+      .maybeSingle();
+    if (error || !data) return;
+    if (data.dtr_cutoff_mode === "custom" && data.dtr_custom_cutoff_start && data.dtr_custom_cutoff_end) {
+      const startDate = String(data.dtr_custom_cutoff_start).slice(0, 10);
+      const endDate = String(data.dtr_custom_cutoff_end).slice(0, 10);
+      const custom = buildCustomDtrCutoffPeriod(startDate, endDate);
+      if (custom) {
+        writeStoredCustomDtrCutoff({ active: true, startDate: custom.startDate, endDate: custom.endDate });
+        runtime.dtrCutoffKey = custom.key;
+        renderDtr();
+        buildDtrPaper();
+      }
+    }
+  } catch {}
+}
+
+export function syncDtrCustomCutoffUi(): void {
+  const bar = $("dtrCustomCutoffBar");
+  const toggleBtn = $("dtrCustomCutoffToggleBtn");
+  const badge = $("dtrCustomCutoffRangeBadge");
+  const startEl = $("dtrCustomStart") as HTMLInputElement | null;
+  const endEl = $("dtrCustomEnd") as HTMLInputElement | null;
   const activeKey = getActiveDtrCutoffKey();
+  const activePeriod = parseDtrCutoffKey(activeKey);
+  const isCustomActive = Boolean(activePeriod && activePeriod.cycleType === "custom");
+
+  if (bar) bar.classList.toggle("hidden", !runtime.dtrCustomCutoffOpen);
+  if (toggleBtn) {
+    toggleBtn.classList.toggle("btn", isCustomActive || runtime.dtrCustomCutoffOpen);
+    toggleBtn.classList.toggle("gray", !(isCustomActive || runtime.dtrCustomCutoffOpen));
+    toggleBtn.textContent = isCustomActive ? "📅 Custom ✓" : "📅 Custom";
+  }
+  if (badge) {
+    badge.textContent = activePeriod ? activePeriod.label : "All Dates";
+  }
+  if (startEl && !startEl.value) {
+    startEl.value = activePeriod?.startDate || localDateKey(new Date());
+  }
+  if (endEl && !endEl.value) {
+    endEl.value = activePeriod?.endDate || localDateKey(new Date());
+  }
+}
+
+export function toggleDtrCustomCutoffBar(forceOpen?: boolean): void {
+  runtime.dtrCustomCutoffOpen = typeof forceOpen === "boolean" ? forceOpen : !runtime.dtrCustomCutoffOpen;
+  if (runtime.dtrCustomCutoffOpen) {
+    const activePeriod = parseDtrCutoffKey(getActiveDtrCutoffKey());
+    const saved = readStoredCustomDtrCutoff();
+    const startEl = $("dtrCustomStart") as HTMLInputElement | null;
+    const endEl = $("dtrCustomEnd") as HTMLInputElement | null;
+    if (startEl) startEl.value = (saved?.startDate || activePeriod?.startDate || localDateKey(new Date()));
+    if (endEl) endEl.value = (saved?.endDate || activePeriod?.endDate || localDateKey(new Date()));
+  }
+  syncDtrCustomCutoffUi();
+}
+
+export function applyCustomDtrCutoff(startOverride?: string, endOverride?: string): void {
+  const s = (startOverride !== undefined ? startOverride : val("dtrCustomStart")).trim();
+  const e = (endOverride !== undefined ? endOverride : val("dtrCustomEnd")).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) {
+    toast("Please choose both Start Date and End Date for your Half-Sheet cut-off.");
+    return;
+  }
+  const period = buildCustomDtrCutoffPeriod(s, e);
+  if (!period) {
+    toast("Invalid cut-off date range.");
+    return;
+  }
+  const startEl = $("dtrCustomStart") as HTMLInputElement | null;
+  const endEl = $("dtrCustomEnd") as HTMLInputElement | null;
+  if (startEl) startEl.value = period.startDate;
+  if (endEl) endEl.value = period.endDate;
+
+  runtime.dtrCutoffKey = period.key;
+  writeStoredCustomDtrCutoff({
+    active: period.cycleType === "custom",
+    startDate: period.startDate,
+    endDate: period.endDate,
+  });
+  syncDtrCutoffPrefToDb(
+    period.cycleType === "custom" ? "custom" : "preset",
+    period.cycleType === "custom" ? period.startDate : null,
+    period.cycleType === "custom" ? period.endDate : null
+  );
+  renderDtr();
+  buildDtrPaper();
+  toast("Half-Sheet cut-off updated: " + period.label);
+}
+
+export function setQuickDtrCustomRange(preset: "1-15" | "16-end" | "month"): void {
+  const refDate = val("dtrCustomStart").trim() || localDateKey(new Date());
+  const m = refDate.match(/^(\d{4})-(\d{2})-/);
+  const now = new Date();
+  const y = m ? Number(m[1]) : now.getFullYear();
+  const mo = m ? Number(m[2]) : now.getMonth() + 1;
+  const lastDay = new Date(y, mo, 0).getDate();
+  const ym = `${y}-${String(mo).padStart(2, "0")}`;
+  const startDate = preset === "16-end" ? `${ym}-16` : `${ym}-01`;
+  const endDate = preset === "1-15" ? `${ym}-15` : `${ym}-${String(lastDay).padStart(2, "0")}`;
+  applyCustomDtrCutoff(startDate, endDate);
+}
+
+export function resetCustomDtrCutoff(): void {
+  writeStoredCustomDtrCutoff(null);
+  runtime.dtrCustomCutoffOpen = false;
+  runtime.dtrCutoffKey = getDtrCutoffForDate(localDateKey(new Date())).key;
+  const cur = parseDtrCutoffKey(runtime.dtrCutoffKey);
+  const startEl = $("dtrCustomStart") as HTMLInputElement | null;
+  const endEl = $("dtrCustomEnd") as HTMLInputElement | null;
+  if (startEl && cur) startEl.value = cur.startDate;
+  if (endEl && cur) endEl.value = cur.endDate;
+  syncDtrCutoffPrefToDb("preset", null, null);
+  renderDtr();
+  buildDtrPaper();
+  toast("Reset to standard 11–25 / 26–10 cut-off");
+}
+
+function renderDtrCutoffOptions(): void {
+  const activeKey = getActiveDtrCutoffKey();
+  const extraKeys = activeKey && activeKey !== "all" ? [activeKey] : [];
+  const periods = listAvailableDtrCutoffs(state.dtrs || [], extraKeys);
   const optionsHtml =
     periods
       .map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`)
-      .join("") + '<option value="all">All Dates (Previous → Newest)</option>';
+      .join("") +
+    '<option value="all">All Dates (Previous → Newest)</option>' +
+    '<option value="custom">📅 Customize Cut-Off Date Range…</option>';
 
   ["dtrCutoffFilter", "dtrPreviewCutoff"].forEach(id => {
     const sel = $(id) as HTMLSelectElement | null;
@@ -4849,6 +4997,7 @@ function renderDtrCutoffOptions(): void {
     const hasActive = activeKey === "all" || periods.some(p => p.key === activeKey);
     sel.value = hasActive ? activeKey : (periods[0]?.key || "all");
   });
+  syncDtrCustomCutoffUi();
 }
 
 export function renderDtr(): void {
@@ -5352,7 +5501,7 @@ export async function addDtr(): Promise<void> {
     toast("Could not add: " + (err?.message || err));
     return;
   }
-  if (runtime.dtrCutoffKey !== "all") {
+  if (runtime.dtrCutoffKey !== "all" && !isDateInDtrCutoff(date, runtime.dtrCutoffKey)) {
     runtime.dtrCutoffKey = getDtrCutoffForDate(date).key;
   }
   const jobEl = $("dtrJob") as HTMLInputElement | null;
@@ -6010,7 +6159,7 @@ async function writeAnalyzedTimeToDtr(
     }
   }
 
-  if (runtime.dtrCutoffKey !== "all") {
+  if (runtime.dtrCutoffKey !== "all" && !isDateInDtrCutoff(workDate, runtime.dtrCutoffKey)) {
     runtime.dtrCutoffKey = getDtrCutoffForDate(workDate).key;
   }
   suppressNotifications();
@@ -6788,7 +6937,7 @@ function buildDtrPaper(): void {
   const activeKey = getActiveDtrCutoffKey();
   const draftMatchesCutoff =
     draft.hasDraft &&
-    (activeKey === "all" || getDtrCutoffForDate(draft.workDate).key === activeKey);
+    (activeKey === "all" || isDateInDtrCutoff(draft.workDate, activeKey));
   const showDraftRow = isOwn && draft.hasDraft && draftMatchesCutoff;
   const draftRowHtml = showDraftRow
     ? '<tr class="clickable dp-draft-row" onclick="dtrTab(\'fill\')" title="Live unsaved Fill DTR input — tap to edit or save">' +
@@ -11833,9 +11982,38 @@ export function initFeatureWiring(): void {
     $(id)?.addEventListener("change", e => {
       const sel = e.currentTarget as HTMLSelectElement | null;
       if (!sel) return;
-      runtime.dtrCutoffKey = sel.value || getDtrCutoffForDate(localDateKey(new Date())).key;
+      if (sel.value === "custom") {
+        if (id === "dtrCutoffFilter") dtrTab("preview");
+        toggleDtrCustomCutoffBar(true);
+        sel.value = getActiveDtrCutoffKey();
+        $("dtrCustomStart")?.focus();
+        return;
+      }
+      const nextKey = sel.value || getDtrCutoffForDate(localDateKey(new Date())).key;
+      runtime.dtrCutoffKey = nextKey;
+      const parsedNext = parseDtrCutoffKey(nextKey);
+      const stored = readStoredCustomDtrCutoff();
+      if (stored) {
+        writeStoredCustomDtrCutoff({
+          ...stored,
+          active: Boolean(parsedNext && parsedNext.cycleType === "custom" && parsedNext.key === nextKey),
+        });
+      }
+      if (!parsedNext || parsedNext.cycleType !== "custom") {
+        syncDtrCutoffPrefToDb("preset", null, null);
+      } else {
+        syncDtrCutoffPrefToDb("custom", parsedNext.startDate, parsedNext.endDate);
+      }
       renderDtr();
       buildDtrPaper();
+    });
+  });
+  ["dtrCustomStart", "dtrCustomEnd"].forEach(id => {
+    $(id)?.addEventListener("keydown", e => {
+      if ((e as KeyboardEvent).key === "Enter") {
+        e.preventDefault();
+        applyCustomDtrCutoff();
+      }
     });
   });
   $("dtrPreviewEmployee")?.addEventListener("change", buildDtrPaper);

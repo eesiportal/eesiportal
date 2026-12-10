@@ -250,6 +250,7 @@ export const runtime = {
   activeDtrSigDataUrl: "" as string,
   amcbSeedAttempted: false,
   dtrCutoffKey: "",
+  dtrCustomCutoffOpen: false,
   tickerIndex: 0,
   tickerQueueKey: "",
   selectedSiteId: null as string | null,
@@ -697,7 +698,7 @@ export interface DtrCutoffPeriod {
   key: string;
   startDate: string;
   endDate: string;
-  cycleType: "11-25" | "26-10";
+  cycleType: "11-25" | "26-10" | "custom";
   label: string;
 }
 
@@ -761,7 +762,98 @@ export function getDtrCutoffForDate(dateIso?: string): DtrCutoffPeriod {
   };
 }
 
-export function listAvailableDtrCutoffs(dtrs: any[]): DtrCutoffPeriod[] {
+export const DTR_CUSTOM_CUTOFF_STORAGE_KEY = "eesi-dtr-custom-cutoff";
+
+export function readStoredCustomDtrCutoff(): { active: boolean; startDate: string; endDate: string } | null {
+  try {
+    const raw = localStorage.getItem(DTR_CUSTOM_CUTOFF_STORAGE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    const startDate = String(p?.startDate || "").trim();
+    const endDate = String(p?.endDate || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) return null;
+    return {
+      active: Boolean(p?.active),
+      startDate: startDate <= endDate ? startDate : endDate,
+      endDate: startDate <= endDate ? endDate : startDate,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredCustomDtrCutoff(data: { active: boolean; startDate: string; endDate: string } | null): void {
+  try {
+    if (!data) {
+      localStorage.removeItem(DTR_CUSTOM_CUTOFF_STORAGE_KEY);
+      return;
+    }
+    const s = String(data.startDate || "").trim();
+    const e = String(data.endDate || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) {
+      localStorage.removeItem(DTR_CUSTOM_CUTOFF_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(
+      DTR_CUSTOM_CUTOFF_STORAGE_KEY,
+      JSON.stringify({
+        active: Boolean(data.active),
+        startDate: s <= e ? s : e,
+        endDate: s <= e ? e : s,
+      })
+    );
+  } catch {}
+}
+
+export function buildCustomDtrCutoffPeriod(startIso: string, endIso: string): DtrCutoffPeriod | null {
+  const sRaw = String(startIso || "").trim();
+  const eRaw = String(endIso || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sRaw) || !/^\d{4}-\d{2}-\d{2}$/.test(eRaw)) return null;
+  const startDate = sRaw <= eRaw ? sRaw : eRaw;
+  const endDate = sRaw <= eRaw ? eRaw : sRaw;
+  const preset = getDtrCutoffForDate(startDate);
+  if (preset.startDate === startDate && preset.endDate === endDate) {
+    return preset;
+  }
+  const startYear = startDate.slice(0, 4);
+  const endYear = endDate.slice(0, 4);
+  const rangeLabel =
+    startYear === endYear
+      ? `${formatCutoffShort(startDate)} – ${formatCutoffShort(endDate)}, ${endYear}`
+      : `${formatCutoffShort(startDate)}, ${startYear} – ${formatCutoffShort(endDate)}, ${endYear}`;
+  return {
+    key: `${startDate}_${endDate}`,
+    startDate,
+    endDate,
+    cycleType: "custom",
+    label: `${rangeLabel} (Custom)`,
+  };
+}
+
+export function parseDtrCutoffKey(cutoffKey?: string): DtrCutoffPeriod | null {
+  const raw = String(cutoffKey || "").trim();
+  if (raw === "all") return null;
+  if (!raw || raw === "custom") {
+    return getDtrCutoffForDate(localDateKey(new Date()));
+  }
+  const parts = raw.split("_");
+  if (parts.length === 2) {
+    const custom = buildCustomDtrCutoffPeriod(parts[0], parts[1]);
+    if (custom) return custom;
+  }
+  return getDtrCutoffForDate(localDateKey(new Date()));
+}
+
+export function isDateInDtrCutoff(dateIso: string, cutoffKey?: string): boolean {
+  const d = String(dateIso || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  if (cutoffKey === "all") return true;
+  const period = parseDtrCutoffKey(cutoffKey);
+  if (!period) return true;
+  return d >= period.startDate && d <= period.endDate;
+}
+
+export function listAvailableDtrCutoffs(dtrs: any[], extraKeys: string[] = []): DtrCutoffPeriod[] {
   const map = new Map<string, DtrCutoffPeriod>();
   const current = getDtrCutoffForDate(localDateKey(new Date()));
   map.set(current.key, current);
@@ -782,6 +874,17 @@ export function listAvailableDtrCutoffs(dtrs: any[]): DtrCutoffPeriod[] {
     }
   });
 
+  const savedCustom = readStoredCustomDtrCutoff();
+  const candidates = [...extraKeys];
+  if (savedCustom?.startDate && savedCustom?.endDate) {
+    candidates.push(`${savedCustom.startDate}_${savedCustom.endDate}`);
+  }
+  candidates.forEach(k => {
+    if (!k || k === "all" || k === "custom") return;
+    const p = parseDtrCutoffKey(k);
+    if (p && !map.has(p.key)) map.set(p.key, p);
+  });
+
   return [...map.values()].sort((a, b) => b.startDate.localeCompare(a.startDate));
 }
 
@@ -800,20 +903,13 @@ export function filterDtrRowsByCutoff(rows: any[], cutoffKey?: string): { period
   if (cutoffKey === "all") {
     return { period: null, rows: sorted };
   }
-  const key = cutoffKey || getDtrCutoffForDate(localDateKey(new Date())).key;
-  const parts = key.split("_");
-  if (parts.length !== 2) {
-    const cur = getDtrCutoffForDate(localDateKey(new Date()));
-    return {
-      period: cur,
-      rows: sorted.filter(d => String(d?.work_date || "") >= cur.startDate && String(d?.work_date || "") <= cur.endDate),
-    };
+  const period = parseDtrCutoffKey(cutoffKey);
+  if (!period) {
+    return { period: null, rows: sorted };
   }
-  const [startDate, endDate] = parts;
-  const period = getDtrCutoffForDate(startDate);
   return {
     period,
-    rows: sorted.filter(d => String(d?.work_date || "") >= startDate && String(d?.work_date || "") <= endDate),
+    rows: sorted.filter(d => String(d?.work_date || "") >= period.startDate && String(d?.work_date || "") <= period.endDate),
   };
 }
 

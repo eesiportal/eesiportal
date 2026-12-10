@@ -2534,6 +2534,59 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.sync_ui_theme_prefs(TEXT, TEXT, BOOLEAN) TO authenticated;
 
+/* ============================================================================
+   28. CUSTOM HALF-SHEET DTR CUT-OFF DATE PREFERENCES
+   ============================================================================ */
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS dtr_cutoff_mode TEXT NOT NULL DEFAULT 'preset',
+  ADD COLUMN IF NOT EXISTS dtr_custom_cutoff_start DATE,
+  ADD COLUMN IF NOT EXISTS dtr_custom_cutoff_end DATE;
+
+CREATE OR REPLACE FUNCTION public.save_dtr_cutoff_pref(
+  p_mode TEXT DEFAULT 'preset',
+  p_start DATE DEFAULT NULL,
+  p_end DATE DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_mode TEXT;
+  v_start DATE;
+  v_end DATE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_mode := CASE WHEN LOWER(COALESCE(p_mode, '')) = 'custom' AND p_start IS NOT NULL AND p_end IS NOT NULL THEN 'custom' ELSE 'preset' END;
+  IF v_mode = 'custom' THEN
+    v_start := LEAST(p_start, p_end);
+    v_end := GREATEST(p_start, p_end);
+  ELSE
+    v_start := NULL;
+    v_end := NULL;
+  END IF;
+
+  INSERT INTO public.user_launcher_prefs (
+    user_id, dtr_cutoff_mode, dtr_custom_cutoff_start, dtr_custom_cutoff_end, updated_at
+  )
+  VALUES (
+    auth.uid(), v_mode, v_start, v_end, NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    dtr_cutoff_mode = EXCLUDED.dtr_cutoff_mode,
+    dtr_custom_cutoff_start = EXCLUDED.dtr_custom_cutoff_start,
+    dtr_custom_cutoff_end = EXCLUDED.dtr_custom_cutoff_end,
+    updated_at = NOW();
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.save_dtr_cutoff_pref(TEXT, DATE, DATE) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';
+
 
 

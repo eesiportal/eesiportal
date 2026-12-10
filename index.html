@@ -1198,7 +1198,7 @@ body.compact nav.bottom button span{font-size:16px}
   body{background:#fff!important;color:#000!important;padding:0!important}
   body:not(.printing-leave):not(.printing-payslip) .page{display:none!important}
   body:not(.printing-leave):not(.printing-payslip) #page-dtr{display:block!important;page:dtr-landscape}
-  body:not(.printing-leave):not(.printing-payslip) #dtrFill,body:not(.printing-leave):not(.printing-payslip) .dtr-tabs,body:not(.printing-leave):not(.printing-payslip) .dtr-actions,body:not(.printing-leave):not(.printing-payslip) #dtrExportHint,body:not(.printing-leave):not(.printing-payslip) #dtrPreview>.row{display:none!important}
+  body:not(.printing-leave):not(.printing-payslip) #dtrFill,body:not(.printing-leave):not(.printing-payslip) .dtr-tabs,body:not(.printing-leave):not(.printing-payslip) .dtr-actions,body:not(.printing-leave):not(.printing-payslip) #dtrExportHint,body:not(.printing-leave):not(.printing-payslip) #dtrPreview>.row,body:not(.printing-leave):not(.printing-payslip) #dtrCustomCutoffBar{display:none!important}
   body:not(.printing-leave):not(.printing-payslip) #dtrPreview{display:block!important}
   body:not(.printing-leave):not(.printing-payslip) .dtr-paper-scroll{overflow:visible!important;padding:0!important;margin:0!important}
   body:not(.printing-leave):not(.printing-payslip) .dtr-paper{width:100%!important;min-width:0!important;max-width:10.4in!important;height:auto!important;overflow:visible!important;box-shadow:none!important;border:0!important;padding:6px 8px!important;margin:0 auto!important}
@@ -3045,12 +3045,38 @@ body.light .atmos-pill{background:#edeff4;border-color:#d5dae5;color:#14171c}
       <div id="dtrPreview" class="hidden">
         <div class="row" style="max-width:100%;margin:0 auto 10px;">
           <div class="field">
-            <label for="dtrPreviewCutoff">Half-Sheet Cutoff Period (11–25 / 26–10)</label>
-            <select id="dtrPreviewCutoff"></select>
+            <label for="dtrPreviewCutoff">Half-Sheet Cutoff Period (11–25 / 26–10 or Custom)</label>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select id="dtrPreviewCutoff" style="flex:1;"></select>
+              <button id="dtrCustomCutoffToggleBtn" class="gray small-btn" type="button" onclick="toggleDtrCustomCutoffBar()">📅 Custom</button>
+            </div>
           </div>
           <div class="field manager-only hidden" id="dtrPreviewEmployeeWrap">
             <label for="dtrPreviewEmployee">Employee DTR Sheet</label>
             <select id="dtrPreviewEmployee"></select>
+          </div>
+        </div>
+        <div id="dtrCustomCutoffBar" class="soft-callout hidden" style="margin:0 auto 10px;padding:10px 12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <b>📅 Customize Half-Sheet Cut-Off Date Range</b>
+            <span id="dtrCustomCutoffRangeBadge" class="badge" style="margin:0;"></span>
+          </div>
+          <div class="row" style="margin-bottom:8px;">
+            <div class="field" style="margin-bottom:6px;">
+              <label for="dtrCustomStart">Cut-Off Start Date</label>
+              <input id="dtrCustomStart" type="date">
+            </div>
+            <div class="field" style="margin-bottom:6px;">
+              <label for="dtrCustomEnd">Cut-Off End Date</label>
+              <input id="dtrCustomEnd" type="date">
+            </div>
+          </div>
+          <div class="inline-actions" style="margin:0;">
+            <button class="btn small-btn" type="button" onclick="applyCustomDtrCutoff()">✅ Apply Cut-Off</button>
+            <button class="gray small-btn" type="button" onclick="setQuickDtrCustomRange('1-15')">1st–15th</button>
+            <button class="gray small-btn" type="button" onclick="setQuickDtrCustomRange('16-end')">16th–End</button>
+            <button class="gray small-btn" type="button" onclick="setQuickDtrCustomRange('month')">Whole Month</button>
+            <button class="gray small-btn" type="button" onclick="resetCustomDtrCutoff()">↺ Reset (11–25 / 26–10)</button>
           </div>
         </div>
         <div id="dtrDraftSyncBar" class="soft-callout-success hidden" style="margin:0 auto 10px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"></div>

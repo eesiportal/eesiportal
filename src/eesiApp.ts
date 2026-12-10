@@ -187,6 +187,7 @@ import {
 import {
   addDtr,
   addSite,
+  applyCustomDtrCutoff,
   autoFillDtrFromSchedule,
   bookTravelOption,
   cancelEditAnnouncement,
@@ -246,6 +247,7 @@ import {
   focusTimemarkAt,
   filterAppDrawer,
   go,
+  hydrateDtrCutoffPrefFromDb,
   initFeatureWiring,
   isCurrentUserMentionedInSchedule,
   launchAppFromDrawer,
@@ -334,6 +336,7 @@ import {
   renderUnitSiteOptions,
   renderUnits,
   rescanTimeLogPhoto,
+  resetCustomDtrCutoff,
   resetPayrollInputs,
   resetSignatureState,
   runSearch,
@@ -355,6 +358,7 @@ import {
   sendTimeLogNote,
   setAdminRoleFilter,
   setNoticesFilter,
+  setQuickDtrCustomRange,
   setScheduleFilter,
   setScheduleSearch,
   setSiteUnitsSearch,
@@ -381,6 +385,7 @@ import {
   switchUnitsTab,
   syncPayrollFromDtr,
   syncPayrollMonthQuickPicker,
+  toggleDtrCustomCutoffBar,
   toggleTimePhotoRepAccess,
   toggleTimemarkConfigField,
   toggleTimemarkFlash,
@@ -855,6 +860,10 @@ function exposeWindowGlobals(): void {
     addDtr,
     clearDtrForm,
     clearDtrAfterExport,
+    toggleDtrCustomCutoffBar,
+    applyCustomDtrCutoff,
+    setQuickDtrCustomRange,
+    resetCustomDtrCutoff,
     openEditDtr,
     closeEditDtr,
     saveEditedDtr,
@@ -1458,6 +1467,7 @@ async function boot(session: any): Promise<void> {
           p_unified: true,
         })
       ).catch(() => {});
+      void hydrateDtrCutoffPrefFromDb();
     } catch {}
     const openedFromPush = await openStartupThread();
     if (!openedFromPush) await restoreLastView();
