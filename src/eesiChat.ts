@@ -279,7 +279,7 @@ export function markThreadRead(threadId: string): void {
     .update({ last_read_at: now })
     .eq("thread_id", threadId)
     .eq("user_id", state.userId)
-    .then(({ error }: any) => { if (error) console.warn("read receipt", error.message); });
+    .then(() => {});
   if (state.unread[String(threadId)]) {
     delete state.unread[String(threadId)];
     renderChatList();

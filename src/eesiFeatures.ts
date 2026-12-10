@@ -1420,15 +1420,13 @@ export async function deleteSingleNotice(opts: {
   if (opts.appId) {
     state.appNotifications = (state.appNotifications || []).filter(n => String(n.id) !== String(opts.appId));
     if (navigator.onLine) {
-      const { error } = await runtime.client.from("app_notifications").delete().eq("id", opts.appId);
-      if (error) console.warn("Could not delete app_notification:", error.message);
+      await runtime.client.from("app_notifications").delete().eq("id", opts.appId);
     }
   }
   if (opts.approvalId) {
     state.approvalNotifications = (state.approvalNotifications || []).filter(n => String(n.id) !== String(opts.approvalId));
     if (navigator.onLine) {
-      const { error } = await runtime.client.from("approval_notifications").delete().eq("id", opts.approvalId);
-      if (error) console.warn("Could not delete approval_notification:", error.message);
+      await runtime.client.from("approval_notifications").delete().eq("id", opts.approvalId);
     }
   }
   await markNoticeDeleted(keysToDismiss);
@@ -2650,14 +2648,11 @@ async function persistSiteMetaFallback(
   }
   suppressNotifications();
   const body = buildSiteMetaAppNoticeBody(nextMeta);
-  const { error } = await runtime.client.from("app_notifications").insert({
+  await runtime.client.from("app_notifications").insert({
     title: "Site Metadata",
     body,
     is_read: true,
   });
-  if (error) {
-    console.warn("persistSiteMetaFallback failed:", error.message);
-  }
 }
 
 async function uploadSiteThumbnailFile(siteId: string, rawFile: File, opts: { silent?: boolean } = {}): Promise<string | null> {

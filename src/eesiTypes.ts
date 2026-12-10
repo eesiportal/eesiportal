@@ -1170,15 +1170,13 @@ export function isTransientNetworkError(error: any): boolean {
 export function setupError(message: string, error: any): void {
   const msg = error && error.message ? error.message : String(error || "");
   if (isTransientNetworkError(error)) {
-    console.warn(message + " (transient network):", msg);
     return;
   }
-  console.error(message, error);
   if (/does not exist|schema cache|could not find the table|relation/i.test(msg)) {
     state.setupIssue = msg;
     $("setupWarn")?.classList.remove("hidden");
     const warnText = $("setupWarnText");
-    if (warnText) warnText.textContent = "Database notice: " + msg;
+    if (warnText) warnText.textContent = (message ? message + ": " : "Database notice: ") + msg;
   }
 }
 
@@ -1190,10 +1188,9 @@ export async function deleteStorageFile(bucket: string, publicUrl: string): Prom
   if (!path || path.includes("..")) return false;
   try {
     const { error } = await runtime.client.storage.from(bucket).remove([path]);
-    if (error) { console.warn("Storage cleanup failed:", error.message); return false; }
+    if (error) return false;
     return true;
-  } catch (err) {
-    console.warn("Storage cleanup threw:", err);
+  } catch {
     return false;
   }
 }

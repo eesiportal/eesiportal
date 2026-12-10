@@ -633,7 +633,6 @@ export async function exportDtrHistoryPdf(opts: { clearAfter?: boolean } = {}): 
     doc.save(filename);
     toast("Exported " + filename);
   } catch (err: any) {
-    console.error("DTR PDF export failed:", err);
     toast("PDF export failed: " + (err?.message || err));
   }
 }
@@ -764,7 +763,6 @@ export async function exportPayslipPdf(rec: PayslipRecord): Promise<void> {
     doc.save(filename);
     toast("Exported " + filename);
   } catch (err: any) {
-    console.error("Payslip PDF export failed:", err);
     toast("PDF export failed: " + (err?.message || err));
   }
 }

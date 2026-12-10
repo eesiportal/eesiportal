@@ -933,7 +933,6 @@ export async function loadStories(): Promise<void> {
       return;
     }
     if (!isMissingTableError(error)) {
-      console.warn("Could not load stories:", error?.message || error);
       return;
     }
     runtime.storiesTableMissing = true;
@@ -1011,7 +1010,6 @@ export async function loadTimePhotoAccessSetting(): Promise<void> {
       return;
     }
     if (!isMissingTableError(error)) {
-      console.warn("Could not load app_settings:", error?.message || error);
       return;
     }
     runtime.appSettingsTableMissing = true;
@@ -1043,7 +1041,6 @@ export async function loadTimeLogs(): Promise<void> {
       return;
     }
     if (!isMissingTableError(error)) {
-      console.warn("Could not load time logs:", error?.message || error);
       return;
     }
     runtime.dtrTimeLogsTableMissing = true;
@@ -1119,7 +1116,6 @@ export async function loadPayslips(): Promise<void> {
       return;
     }
     if (!isMissingTableError(error)) {
-      console.warn("Could not load payslips:", error?.message || error);
       applyPayslipRows([]);
       return;
     }
@@ -1212,13 +1208,9 @@ export async function loadPayrollDeductionPresets(): Promise<void> {
         });
       } else if (error && isMissingTableError(error)) {
         runtime.deductionPresetsTableMissing = true;
-      } else if (error && !isTransientNetworkError(error)) {
-        console.warn("Could not load payroll_deduction_presets:", error?.message || error);
       }
-    } catch (err: any) {
-      if (!isTransientNetworkError(err)) {
-        console.warn("Could not load payroll_deduction_presets:", err?.message || err);
-      }
+    } catch {
+      // Ignore fallback load failure when local cache is active
     }
   }
 
@@ -1261,10 +1253,8 @@ export async function upsertPayrollDeductionPreset(preset: any): Promise<void> {
         saveLocalDeductionPreset(up.data);
       }
     }
-  } catch (err: any) {
-    if (!isTransientNetworkError(err)) {
-      console.warn("Could not save payroll_deduction_presets:", err?.message || err);
-    }
+  } catch {
+    // Local preset remains saved
   }
 }
 
@@ -1311,7 +1301,6 @@ export async function loadTravelBookings(): Promise<void> {
       return;
     }
     if (!isMissingTableError(error)) {
-      console.warn("Could not load travel_bookings:", error?.message || error);
       applyTravelBookingRows([]);
       return;
     }
@@ -1949,7 +1938,6 @@ async function upsertCoordsToSupabase(lat: number, lng: number, acc: number, for
       error = retry.error;
     }
     if (error) {
-      console.warn("GPS location upload error:", error.message || error);
       lastLocationUploadAt = 0;
       return false;
     }
@@ -1958,8 +1946,7 @@ async function upsertCoordsToSupabase(lat: number, lng: number, acc: number, for
     setGpsUiStatus("⚡ Live GPS: " + lat.toFixed(5) + ", " + lng.toFixed(5) + (acc ? " (±" + acc + " m)" : "") + " · Real-time");
     mergeOwnLocationLocally(lat, lng, isoNow);
     return true;
-  } catch (err) {
-    console.warn("GPS location upload threw:", err);
+  } catch {
     lastLocationUploadAt = 0;
     return false;
   } finally {
