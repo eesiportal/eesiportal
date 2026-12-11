@@ -26,7 +26,7 @@ function getGeminiClient(apiVersion?: string): GoogleGenAI | null {
   });
 }
 
-function parseGeminiError(err: unknown): { httpStatus: number; message: string; transient: boolean } {
+function parseGeminiError(err: unknown): { httpStatus: number; code: string; message: string; transient: boolean } {
   const raw = err instanceof Error ? err.message : String(err || "Vision analysis failed");
   let code = 0;
   let cleanMsg = raw;
@@ -53,6 +53,19 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
     if (typeof statusProp === "number") code = statusProp;
   }
 
+  const isBilling =
+    code === 402 ||
+    /prepayment credits are depleted|credit balance|billing|insufficient credits|prepay/i.test(cleanMsg) ||
+    /prepayment credits are depleted|credit balance|billing|insufficient credits|prepay/i.test(raw);
+  if (isBilling) {
+    return {
+      httpStatus: 402,
+      code: "BILLING_DEPLETED",
+      message: "Gemini API prepayment credits are depleted. Top up credits in AI Studio Billing or use embedded EXIF / Set Time.",
+      transient: false,
+    };
+  }
+
   const isTimeout = /timed out|timeout|AbortError|aborted/i.test(raw) || (err as { name?: string })?.name === "AbortError";
   const transient =
     isTimeout ||
@@ -66,6 +79,7 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
   if (code === 400 && /API_KEY_INVALID|API key not valid/i.test(cleanMsg)) {
     return {
       httpStatus: 400,
+      code: "API_KEY_INVALID",
       message: "Gemini API key is invalid. Please update GEMINI_API_KEY in Settings > Secrets.",
       transient: false,
     };
@@ -73,6 +87,7 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
   if (code === 403 || /PERMISSION_DENIED/i.test(cleanMsg)) {
     return {
       httpStatus: 403,
+      code: "PERMISSION_DENIED",
       message: "Gemini API permission denied. Please verify GEMINI_API_KEY in Settings > Secrets.",
       transient: false,
     };
@@ -80,6 +95,7 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
   if (isTimeout) {
     return {
       httpStatus: 504,
+      code: "TIMEOUT",
       message: "AI vision request took too long and timed out. Retrying with faster model…",
       transient: true,
     };
@@ -87,6 +103,7 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
   if (code === 503 || /UNAVAILABLE|high demand|overloaded/i.test(cleanMsg)) {
     return {
       httpStatus: 503,
+      code: "UNAVAILABLE",
       message: "AI vision service is temporarily busy. Please wait a few seconds and try uploading again.",
       transient: true,
     };
@@ -94,12 +111,14 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
   if (code === 429 || /RESOURCE_EXHAUSTED|rate limit/i.test(cleanMsg)) {
     return {
       httpStatus: 429,
+      code: "RATE_LIMIT",
       message: "AI request limit reached briefly. Please try again in a moment.",
       transient: true,
     };
   }
   return {
     httpStatus: code >= 400 && code < 600 ? code : 502,
+    code: "UPSTREAM_ERROR",
     message: cleanMsg || "Vision analysis failed.",
     transient,
   };
@@ -159,6 +178,7 @@ async function createApp() {
     if (!ai) {
       res.status(500).json({
         error: "Gemini API key is not configured on the server. Set GEMINI_API_KEY in Settings > Secrets.",
+        code: "NO_API_KEY",
         retryable: false,
       });
       return;
@@ -184,13 +204,13 @@ async function createApp() {
         : new Date().toISOString().slice(0, 10);
 
     if (!rawImage) {
-      res.status(400).json({ error: "No image data was provided for analysis.", retryable: false });
+      res.status(400).json({ error: "No image data was provided for analysis.", code: "BAD_REQUEST", retryable: false });
       return;
     }
 
     const cleanBase64 = rawImage.replace(/^data:[^;]+;base64,/, "").trim();
     if (!cleanBase64) {
-      res.status(400).json({ error: "No image data was provided for analysis.", retryable: false });
+      res.status(400).json({ error: "No image data was provided for analysis.", code: "BAD_REQUEST", retryable: false });
       return;
     }
     const modeLabel = mode === "time_out" ? "TIME OUT" : "TIME IN";
@@ -242,10 +262,9 @@ async function createApp() {
     };
 
     const attempts: Array<{ model: string; thinkingLevel?: ThinkingLevel; timeoutMs: number }> = [
-      { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 18000 },
+      { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 22000 },
+      { model: "gemini-3.5-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 18000 },
       { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 26000 },
-      { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 24000 },
-      { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 28000 },
     ];
     let lastErr: unknown = null;
 
@@ -314,6 +333,15 @@ async function createApp() {
       } catch (err: unknown) {
         lastErr = err;
         const info = parseGeminiError(err);
+        if (info.code === "BILLING_DEPLETED" || info.code === "API_KEY_INVALID" || info.code === "PERMISSION_DENIED") {
+          res.status(safeProxyJsonStatus(info.httpStatus)).json({
+            error: info.message,
+            code: info.code,
+            upstreamStatus: info.httpStatus,
+            retryable: false,
+          });
+          return;
+        }
         const canFallback =
           info.transient ||
           info.httpStatus === 404 ||
@@ -323,9 +351,9 @@ async function createApp() {
           await sleep(backoffMs);
           continue;
         }
-        console.error("Time photo analysis error:", info.httpStatus, info.message);
         res.status(safeProxyJsonStatus(info.httpStatus)).json({
           error: info.message,
+          code: info.code,
           upstreamStatus: info.httpStatus,
           retryable: info.transient,
         });
@@ -336,6 +364,7 @@ async function createApp() {
     const finalInfo = parseGeminiError(lastErr);
     res.status(safeProxyJsonStatus(finalInfo.httpStatus)).json({
       error: finalInfo.message,
+      code: finalInfo.code,
       upstreamStatus: finalInfo.httpStatus,
       retryable: finalInfo.transient,
     });

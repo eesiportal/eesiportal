@@ -9,7 +9,7 @@ function jsonResponse(status: number, payload: unknown): Response {
   });
 }
 
-function parseGeminiError(err: unknown): { httpStatus: number; message: string; transient: boolean } {
+function parseGeminiError(err: unknown): { httpStatus: number; code: string; message: string; transient: boolean } {
   const raw = err instanceof Error ? err.message : String(err || "Vision analysis failed");
   let code = 0;
   let cleanMsg = raw;
@@ -36,6 +36,19 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
     if (typeof statusProp === "number") code = statusProp;
   }
 
+  const isBilling =
+    code === 402 ||
+    /prepayment credits are depleted|credit balance|billing|insufficient credits|prepay/i.test(cleanMsg) ||
+    /prepayment credits are depleted|credit balance|billing|insufficient credits|prepay/i.test(raw);
+  if (isBilling) {
+    return {
+      httpStatus: 402,
+      code: "BILLING_DEPLETED",
+      message: "Gemini API prepayment credits are depleted. Top up credits in AI Studio Billing or use embedded EXIF / Set Time.",
+      transient: false,
+    };
+  }
+
   const isTimeout = /timed out|timeout|AbortError|aborted/i.test(raw) || (err as { name?: string })?.name === "AbortError";
   const transient =
     isTimeout ||
@@ -49,6 +62,7 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
   if (code === 400 && /API_KEY_INVALID|API key not valid/i.test(cleanMsg)) {
     return {
       httpStatus: 400,
+      code: "API_KEY_INVALID",
       message: "Gemini API key is invalid. Please update GEMINI_API_KEY in Site Environment Variables.",
       transient: false,
     };
@@ -56,6 +70,7 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
   if (code === 403 || /PERMISSION_DENIED/i.test(cleanMsg)) {
     return {
       httpStatus: 403,
+      code: "PERMISSION_DENIED",
       message: "Gemini API permission denied. Please verify GEMINI_API_KEY.",
       transient: false,
     };
@@ -63,6 +78,7 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
   if (isTimeout) {
     return {
       httpStatus: 504,
+      code: "TIMEOUT",
       message: "AI vision request took too long and timed out. Please retry.",
       transient: true,
     };
@@ -70,6 +86,7 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
   if (code === 503 || /UNAVAILABLE|high demand|overloaded/i.test(cleanMsg)) {
     return {
       httpStatus: 503,
+      code: "UNAVAILABLE",
       message: "AI vision service is temporarily busy. Please wait a few seconds and try uploading again.",
       transient: true,
     };
@@ -77,12 +94,14 @@ function parseGeminiError(err: unknown): { httpStatus: number; message: string; 
   if (code === 429 || /RESOURCE_EXHAUSTED|rate limit/i.test(cleanMsg)) {
     return {
       httpStatus: 429,
+      code: "RATE_LIMIT",
       message: "AI request limit reached briefly. Please try again in a moment.",
       transient: true,
     };
   }
   return {
     httpStatus: code >= 400 && code < 600 ? code : 502,
+    code: "UPSTREAM_ERROR",
     message: cleanMsg || "Vision analysis failed.",
     transient,
   };
@@ -127,6 +146,7 @@ export default async function handler(req: Request): Promise<Response> {
   if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
     return jsonResponse(500, {
       error: "Gemini API key is not configured on Netlify. Set GEMINI_API_KEY in Site Environment Variables.",
+      code: "NO_API_KEY",
       retryable: false,
     });
   }
@@ -223,8 +243,8 @@ export default async function handler(req: Request): Promise<Response> {
   };
 
   const attempts: Array<{ model: string; thinkingLevel?: ThinkingLevel; timeoutMs: number }> = [
-    { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 11000 },
     { model: "gemini-4-hydrogen", thinkingLevel: ThinkingLevel.LOW, timeoutMs: 13000 },
+    { model: "gemini-3.5-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 11000 },
   ];
   let lastErr: unknown = null;
 
@@ -292,6 +312,14 @@ export default async function handler(req: Request): Promise<Response> {
     } catch (err: unknown) {
       lastErr = err;
       const info = parseGeminiError(err);
+      if (info.code === "BILLING_DEPLETED" || info.code === "API_KEY_INVALID" || info.code === "PERMISSION_DENIED") {
+        return jsonResponse(info.httpStatus, {
+          error: info.message,
+          code: info.code,
+          upstreamStatus: info.httpStatus,
+          retryable: false,
+        });
+      }
       const canFallback =
         info.transient ||
         info.httpStatus === 404 ||
@@ -301,9 +329,9 @@ export default async function handler(req: Request): Promise<Response> {
         await sleep(backoffMs);
         continue;
       }
-      console.error("Netlify time photo analysis error:", err);
       return jsonResponse(info.httpStatus, {
         error: info.message,
+        code: info.code,
         upstreamStatus: info.httpStatus,
         retryable: info.transient,
       });
@@ -313,6 +341,7 @@ export default async function handler(req: Request): Promise<Response> {
   const finalInfo = parseGeminiError(lastErr);
   return jsonResponse(finalInfo.httpStatus, {
     error: finalInfo.message,
+    code: finalInfo.code,
     upstreamStatus: finalInfo.httpStatus,
     retryable: finalInfo.transient,
   });

@@ -52,6 +52,7 @@ import {
   installFromAndroidSheet,
   openPinSetup,
   playSettingSound,
+  refreshCustomRingtoneLabel,
   renderDecor,
   requestNotificationPermission,
   resetDisplaySettings,
@@ -63,6 +64,7 @@ import {
   submitPinSetup,
   syncAndroidDevicePrefsToDb,
   syncPushSession,
+  testPushNotificationNow,
   toggleSettingsMenu,
   toggleTheme,
   triggerPwaInstall,
@@ -211,6 +213,7 @@ import {
   closeAppDrawer,
   closeChangePasswordModal,
   closeEditDtr,
+  closeTimeLogManualSetModal,
   closeTransientPageOverlays,
   closeLeaveFormOverlay,
   closeLeaveSheetPreview,
@@ -273,6 +276,7 @@ import {
   openPmsChecklist,
   openPmsQuickShortcut,
   openQuickTimeAction,
+  openTimeLogManualSetModal,
   openReportSearchView,
   openReportsDirect,
   openReportsView,
@@ -351,6 +355,7 @@ import {
   saveProfile,
   saveRec,
   saveSchedule,
+  saveTimeLogManualSet,
   saveTimemarkStyledNote,
   saveUnit,
   saveUnitManual,
@@ -807,6 +812,8 @@ function exposeWindowGlobals(): void {
     closePinSetup,
     submitPinSetup,
     previewNotificationSound: () => playSettingSound(false),
+    stopNotificationSoundNow: () => { stopSettingSound(); toast("Notification sound stopped"); },
+    testPushNotificationNow,
     activateAndroidSoundAndVibration,
     dismissAndroidInstallBanner,
     installFromAndroidSheet,
@@ -923,6 +930,9 @@ function exposeWindowGlobals(): void {
     sendTimeLogNote,
     deleteTimeLog,
     rescanTimeLogPhoto,
+    openTimeLogManualSetModal,
+    closeTimeLogManualSetModal,
+    saveTimeLogManualSet,
     openQuickTimeAction,
     clearSignature,
     clearSignaturePhoto,
@@ -1441,6 +1451,7 @@ async function bootInner(session: any): Promise<void> {
   renderReportSites();
   autoFillDtrFromSchedule(false);
   renderAll();
+  void refreshCustomRingtoneLabel();
   startLive();
 }
 
@@ -1555,6 +1566,7 @@ function resetState(): void {
   $("setupWarn")?.classList.add("hidden");
   setVal("settingSoundFile", "");
   stopSettingSound();
+  void refreshCustomRingtoneLabel();
   resetSignatureState();
 }
 

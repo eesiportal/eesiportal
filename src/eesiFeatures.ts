@@ -191,6 +191,7 @@ const TRANSIENT_OVERLAY_IDS = [
   "storyCreateOverlay",
   "storyViewerOverlay",
   "appDrawerOverlay",
+  "timeLogManualModal",
 ];
 
 export function closeTransientPageOverlays(): boolean {
@@ -5655,7 +5656,7 @@ export function renderTimeLog(): void {
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">' +
         '<span style="font-weight:700;font-size:12px;">' + esc(who) + "</span>" +
         '<div style="display:flex;gap:6px;align-items:center;">' +
-        (canRescan ? '<button class="gray small-btn" type="button" onclick="rescanTimeLogPhoto(\'' + esc(m.id) + '\')">🔄 Re-scan AI</button>' : "") +
+        (canRescan ? '<button class="gray small-btn" type="button" onclick="rescanTimeLogPhoto(\'' + esc(m.id) + '\')">🔄 Re-scan AI</button><button class="gray small-btn" type="button" onclick="openTimeLogManualSetModal(\'' + esc(m.id) + '\')">🕒 Set Time</button>' : "") +
         (canDelete && !m.isOptimistic ? '<button class="red small-btn" type="button" onclick="deleteTimeLog(\'' + esc(m.id) + '\')">🗑 Delete</button>' : "") +
         "</div>" +
         "</div>" +
@@ -6231,6 +6232,400 @@ function isTransientVisionErrorMessage(msg: string, httpStatus = 0, retryableFla
   );
 }
 
+interface RealPhotoTimestampResult {
+  hasVisibleTime: boolean;
+  time24: string;
+  time12: string;
+  dateIso: string;
+  locationText: string;
+  confidence: string;
+  summary: string;
+  source: "timemark_meta" | "exif" | "filename";
+}
+
+async function embedTimestampCommentIntoJpegBlob(
+  blob: Blob,
+  meta: {
+    time24: string;
+    time12: string;
+    dateIso: string;
+    locationText: string;
+    mode: string;
+    photoCode: string;
+  }
+): Promise<Blob> {
+  try {
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return blob;
+    const payload = "EESI_TIME_META:" + JSON.stringify(meta);
+    const enc = new TextEncoder().encode(payload);
+    if (enc.length > 60000) return blob;
+    const segLen = enc.length + 2;
+    const out = new Uint8Array(buf.length + 4 + enc.length);
+    out[0] = 0xff;
+    out[1] = 0xd8;
+    out[2] = 0xff;
+    out[3] = 0xfe; // JPEG COM marker
+    out[4] = (segLen >> 8) & 0xff;
+    out[5] = segLen & 0xff;
+    out.set(enc, 6);
+    out.set(buf.subarray(2), 6 + enc.length);
+    return new Blob([out], { type: "image/jpeg" });
+  } catch {
+    return blob;
+  }
+}
+
+function parseExifDateString(raw: string): { dateIso: string; time24: string } | null {
+  const m = String(raw || "").trim().match(/^(\d{4})[:\-](\d{2})[:\-](\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) return null;
+  const yr = Number(m[1]);
+  const mo = Number(m[2]);
+  const dy = Number(m[3]);
+  const hr = Number(m[4]);
+  const mn = Number(m[5]);
+  if (yr < 2000 || mo < 1 || mo > 12 || dy < 1 || dy > 31 || hr < 0 || hr > 23 || mn < 0 || mn > 59) {
+    return null;
+  }
+  return {
+    dateIso: `${m[1]}-${m[2]}-${m[3]}`,
+    time24: `${m[4]}:${m[5]}`,
+  };
+}
+
+function readExifFromJpegBytes(buf: Uint8Array): { dateIso: string; time24: string } | null {
+  try {
+    if (buf.length < 16 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+    let off = 2;
+    while (off + 4 < buf.length) {
+      if (buf[off] !== 0xff) break;
+      const marker = buf[off + 1];
+      if (marker === 0xda || marker === 0xd9) break;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        off += 2;
+        continue;
+      }
+      const segLen = (buf[off + 2] << 8) | buf[off + 3];
+      if (segLen < 2 || off + 2 + segLen > buf.length) break;
+      if (marker === 0xe1 && segLen > 14) {
+        const hdr = String.fromCharCode(buf[off + 4], buf[off + 5], buf[off + 6], buf[off + 7]);
+        if (hdr === "Exif" && buf[off + 8] === 0 && buf[off + 9] === 0) {
+          const tiffStart = off + 10;
+          const tiffEnd = off + 2 + segLen;
+          if (tiffStart + 8 <= tiffEnd) {
+            const le = buf[tiffStart] === 0x49 && buf[tiffStart + 1] === 0x49;
+            const be = buf[tiffStart] === 0x4d && buf[tiffStart + 1] === 0x4d;
+            if (le || be) {
+              const u16 = (p: number) => (p + 2 > tiffEnd ? 0 : le ? buf[p] | (buf[p + 1] << 8) : (buf[p] << 8) | buf[p + 1]);
+              const u32 = (p: number) =>
+                p + 4 > tiffEnd
+                  ? 0
+                  : le
+                    ? ((buf[p] | (buf[p + 1] << 8) | (buf[p + 2] << 16) | (buf[p + 3] << 24)) >>> 0)
+                    : (((buf[p] << 24) | (buf[p + 1] << 16) | (buf[p + 2] << 8) | buf[p + 3]) >>> 0);
+              const readAscii = (valOffset: number, count: number) => {
+                const start = count <= 4 ? valOffset : tiffStart + valOffset;
+                const end = Math.min(tiffEnd, start + count);
+                let out = "";
+                for (let i = start; i < end && buf[i] !== 0; i++) {
+                  out += String.fromCharCode(buf[i]);
+                }
+                return out;
+              };
+              const scanIfd = (relOffset: number): { dateIso: string; time24: string; exifSub?: number } | null => {
+                const base = tiffStart + relOffset;
+                if (base + 2 > tiffEnd) return null;
+                const count = u16(base);
+                let dateHit: { dateIso: string; time24: string } | null = null;
+                let exifSub: number | undefined;
+                for (let i = 0; i < count; i++) {
+                  const ent = base + 2 + i * 12;
+                  if (ent + 12 > tiffEnd) break;
+                  const tag = u16(ent);
+                  const type = u16(ent + 2);
+                  const cnt = u32(ent + 4);
+                  if (tag === 0x8769) {
+                    exifSub = u32(ent + 8);
+                  } else if ((tag === 0x9003 || tag === 0x9004 || tag === 0x0132) && type === 2 && cnt >= 10) {
+                    const str = cnt <= 4 ? readAscii(ent + 8, cnt) : readAscii(u32(ent + 8), cnt);
+                    const parsed = parseExifDateString(str);
+                    if (parsed) {
+                      if (tag === 0x9003) return { ...parsed, exifSub };
+                      if (!dateHit) dateHit = parsed;
+                    }
+                  }
+                }
+                return dateHit ? { ...dateHit, exifSub } : exifSub !== undefined ? { dateIso: "", time24: "", exifSub } : null;
+              };
+              const ifd0Off = u32(tiffStart + 4);
+              const r0 = scanIfd(ifd0Off);
+              if (r0?.exifSub) {
+                const rSub = scanIfd(r0.exifSub);
+                if (rSub?.time24) return { dateIso: rSub.dateIso, time24: rSub.time24 };
+              }
+              if (r0?.time24) return { dateIso: r0.dateIso, time24: r0.time24 };
+            }
+          }
+        }
+      }
+      off += 2 + segLen;
+    }
+  } catch {}
+  return null;
+}
+
+function readEesiMetaFromJpegBytes(buf: Uint8Array): Record<string, any> | null {
+  try {
+    if (buf.length < 16 || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+    let off = 2;
+    while (off + 4 < buf.length) {
+      if (buf[off] !== 0xff) break;
+      const marker = buf[off + 1];
+      if (marker === 0xda || marker === 0xd9) break;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        off += 2;
+        continue;
+      }
+      const segLen = (buf[off + 2] << 8) | buf[off + 3];
+      if (segLen < 2 || off + 2 + segLen > buf.length) break;
+      if (marker === 0xfe && segLen > 16) {
+        const rawText = new TextDecoder().decode(buf.subarray(off + 4, off + 2 + segLen));
+        if (rawText.startsWith("EESI_TIME_META:")) {
+          const json = JSON.parse(rawText.slice("EESI_TIME_META:".length));
+          if (json && typeof json === "object") return json;
+        }
+      }
+      off += 2 + segLen;
+    }
+  } catch {}
+  return null;
+}
+
+async function extractRealPhotoTimestamp(blob: Blob, filenameOrUrl = ""): Promise<RealPhotoTimestampResult | null> {
+  try {
+    const slice = blob.slice(0, Math.min(blob.size, 512 * 1024));
+    const buf = new Uint8Array(await slice.arrayBuffer());
+    const eesiMeta = readEesiMetaFromJpegBytes(buf);
+    if (eesiMeta && /^\d{2}:\d{2}$/.test(String(eesiMeta.time24 || ""))) {
+      const t24 = String(eesiMeta.time24);
+      const dIso = /^\d{4}-\d{2}-\d{2}$/.test(String(eesiMeta.dateIso || "")) ? String(eesiMeta.dateIso) : localDateKey(new Date());
+      const t12 = String(eesiMeta.time12 || fmtTime12h(t24) || t24);
+      return {
+        hasVisibleTime: true,
+        time24: t24,
+        time12: t12,
+        dateIso: dIso,
+        locationText: String(eesiMeta.locationText || "").trim(),
+        confidence: "high",
+        summary: `Verified from Timemark photo metadata (${t12})`,
+        source: "timemark_meta",
+      };
+    }
+
+    const exif = readExifFromJpegBytes(buf);
+    if (exif && /^\d{2}:\d{2}$/.test(exif.time24)) {
+      const t12 = fmtTime12h(exif.time24) || exif.time24;
+      return {
+        hasVisibleTime: true,
+        time24: exif.time24,
+        time12: t12,
+        dateIso: exif.dateIso,
+        locationText: "",
+        confidence: "high",
+        summary: `Verified from camera EXIF capture timestamp (${t12})`,
+        source: "exif",
+      };
+    }
+  } catch {}
+
+  const name = String(filenameOrUrl || "").split("/").pop()?.split("?")[0] || "";
+  const tmEpochMatch = name.match(/timemark-[a-z0-9_-]+-(\d{13})\.jpe?g$/i);
+  if (tmEpochMatch) {
+    const dt = new Date(Number(tmEpochMatch[1]));
+    if (!Number.isNaN(dt.getTime())) {
+      const t24 = `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+      const t12 = fmtTime12h(t24) || t24;
+      return {
+        hasVisibleTime: true,
+        time24: t24,
+        time12: t12,
+        dateIso: localDateKey(dt),
+        locationText: "",
+        confidence: "high",
+        summary: `Verified from Timemark capture timestamp (${t12})`,
+        source: "filename",
+      };
+    }
+  }
+  const camFileMatch = name.match(/(?:IMG|PXL|VID|Screenshot)[_-](\d{4})(\d{2})(\d{2})[_-](\d{2})(\d{2})(\d{2})/i);
+  if (camFileMatch) {
+    const yr = Number(camFileMatch[1]);
+    const mo = Number(camFileMatch[2]);
+    const dy = Number(camFileMatch[3]);
+    const hr = Number(camFileMatch[4]);
+    const mn = Number(camFileMatch[5]);
+    if (yr >= 2000 && mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31 && hr >= 0 && hr <= 23 && mn >= 0 && mn <= 59) {
+      const t24 = `${camFileMatch[4]}:${camFileMatch[5]}`;
+      const t12 = fmtTime12h(t24) || t24;
+      return {
+        hasVisibleTime: true,
+        time24: t24,
+        time12: t12,
+        dateIso: `${camFileMatch[1]}-${camFileMatch[2]}-${camFileMatch[3]}`,
+        locationText: "",
+        confidence: "medium",
+        summary: `Read from photo capture filename (${t12})`,
+        source: "filename",
+      };
+    }
+  }
+  return null;
+}
+
+let activeManualTimeLogId = "";
+export function openTimeLogManualSetModal(id: string): void {
+  const log = (state.dtrTimeLogs || []).find((r: any) => String(r.id) === String(id));
+  if (!log) { toast("Time log entry not found."); return; }
+  activeManualTimeLogId = String(log.id);
+  const modeLabel = log.mode === "time_out" ? "🔴 Time Out" : "🟢 Time In";
+  const sub = $("timeLogManualSubtitle");
+  if (sub) {
+    sub.textContent = `${modeLabel} · ${log.sender_name || profileName(log.user_id)} — Confirm or enter the time printed on this photo.`;
+  }
+  const imgWrap = $("timeLogManualImgWrap");
+  const imgEl = $("timeLogManualImg") as HTMLImageElement | null;
+  const safeImg = log.localPreviewUrl ? String(log.localPreviewUrl) : safeUrl(log.image_url);
+  if (imgWrap && imgEl) {
+    if (safeImg) {
+      imgEl.src = safeImg;
+      imgWrap.classList.remove("hidden");
+    } else {
+      imgEl.removeAttribute("src");
+      imgWrap.classList.add("hidden");
+    }
+  }
+  const createdDt = log.created_at ? new Date(log.created_at) : new Date();
+  const fallbackTime = !Number.isNaN(createdDt.getTime())
+    ? `${String(createdDt.getHours()).padStart(2, "0")}:${String(createdDt.getMinutes()).padStart(2, "0")}`
+    : "";
+  setVal("tlManualDate", String(log.work_date || localDateKey(createdDt)).slice(0, 10));
+  setVal("tlManualTime", /^\d{2}:\d{2}$/.test(String(log.time_24 || "")) ? String(log.time_24) : fallbackTime);
+  setVal("tlManualLoc", String(log.location || val("timeLogSite") || ""));
+  setVal("tlManualUnit", String(log.unit || val("timeLogUnit") || ""));
+  $("timeLogManualModal")?.classList.remove("hidden");
+}
+
+export function closeTimeLogManualSetModal(): void {
+  activeManualTimeLogId = "";
+  $("timeLogManualModal")?.classList.add("hidden");
+}
+
+export async function saveTimeLogManualSet(): Promise<void> {
+  if (!checkNetwork()) return;
+  const log = (state.dtrTimeLogs || []).find((r: any) => String(r.id) === String(activeManualTimeLogId));
+  if (!log) { closeTimeLogManualSetModal(); return; }
+  const workDate = val("tlManualDate").trim() || localDateKey(new Date());
+  const time24 = val("tlManualTime").trim();
+  if (!/^\d{2}:\d{2}$/.test(time24)) {
+    toast("Please pick the exact time from the photo.");
+    return;
+  }
+  const mode: "time_in" | "time_out" = log.mode === "time_out" ? "time_out" : "time_in";
+  const modeLabel = mode === "time_out" ? "Time Out" : "Time In";
+  const time12 = fmtTime12h(time24) || time24;
+  const detectedLoc = val("tlManualLoc").trim() || String(log.location || "").trim() || "Field Site";
+  const unitVal = val("tlManualUnit").trim() || String(log.unit || "").trim();
+  const senderName = String(log.sender_name || state.profile?.full_name || "Technician");
+
+  const btn = $("tlManualSaveBtn") as HTMLButtonElement | null;
+  if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+  try {
+    const slotResult = await writeAnalyzedTimeToDtr(mode, workDate, time24, detectedLoc, unitVal, "Confirmed from time photo", false, false);
+    const in12 = slotResult.savedTimeIn ? (fmtTime12h(slotResult.savedTimeIn) || slotResult.savedTimeIn) : "—";
+    const out12 = slotResult.savedTimeOut ? (fmtTime12h(slotResult.savedTimeOut) || slotResult.savedTimeOut) : "—";
+    const slotText = `Time In: ${in12} | Time Out: ${out12}`;
+    const summaryMsg = `Verified ${modeLabel}: ${time12} (${fmtDay(workDate)}) and updated DTR (${slotText}).`;
+
+    let dbUpdated = false;
+    if (String(log.id).startsWith("notice:") && log.app_notification_id) {
+      const updatedMeta: TimeLogNoticeMeta = {
+        user_id: log.user_id || state.userId,
+        sender_name: senderName,
+        mode,
+        work_date: workDate,
+        time_24: time24,
+        time_12: time12,
+        location: detectedLoc || null,
+        unit: unitVal || null,
+        note: log.note || null,
+        ai_summary: summaryMsg,
+        image_url: log.image_url,
+        dtr_entry_id: slotResult.dtrEntryId,
+      };
+      const { error } = await runtime.client
+        .from("app_notifications")
+        .update({
+          body: buildTimeLogAppNoticeBody(
+            `Photo Time: ${time12} (${fmtDay(workDate)}) · Site: ${detectedLoc}`,
+            updatedMeta
+          ),
+        })
+        .eq("id", log.app_notification_id);
+      dbUpdated = !error;
+    } else if (!runtime.dtrTimeLogsTableMissing) {
+      const { data: updRows, error } = await runtime.client
+        .from("dtr_time_logs")
+        .update({
+          work_date: workDate,
+          time_24: time24,
+          time_12: time12,
+          location: detectedLoc || null,
+          unit: unitVal || null,
+          ai_summary: summaryMsg,
+          ai_scan_status: "manual_verified",
+          dtr_entry_id: slotResult.dtrEntryId,
+        })
+        .eq("id", log.id)
+        .select("id");
+      dbUpdated = !error && Boolean(updRows && updRows.length);
+    }
+
+    suppressNotifications();
+    if (dbUpdated) {
+      await Promise.all([loadAppNotifications(), loadTimeLogs()]);
+    } else {
+      log.work_date = workDate;
+      log.time_24 = time24;
+      log.time_12 = time12;
+      log.location = detectedLoc || null;
+      log.unit = unitVal || null;
+      log.ai_summary = summaryMsg;
+      log.dtr_entry_id = slotResult.dtrEntryId;
+      renderTimeLog();
+      renderTimePicsGallery();
+      renderHomeShareFeed();
+    }
+    renderDtrLiveStatus();
+    const statusEl = $("timeLogStatus");
+    if (statusEl) statusEl.textContent = `✅ Saved ${modeLabel} (${time12}) · ${slotText}`;
+    toast(`✅ Saved ${modeLabel} (${time12}) to DTR!`);
+    closeTimeLogManualSetModal();
+  } catch (err: any) {
+    toast("Could not save time: " + (err?.message || err));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "✅ Save to DTR"; }
+  }
+}
+
+function isAiVisionUnavailableError(err: any): boolean {
+  const code = String(err?.code || "").toUpperCase();
+  const msg = String(err?.message || err || "");
+  if (code === "BILLING_DEPLETED" || code === "NO_API_KEY" || code === "API_KEY_INVALID" || code === "PERMISSION_DENIED") {
+    return true;
+  }
+  return /prepayment credits are depleted|credit balance|billing|insufficient credits|prepay|GEMINI_API_KEY/i.test(msg);
+}
+
 async function analyzeTimePhotoPayload(
   imageDataUrl: string,
   mimeType: string,
@@ -6254,6 +6649,7 @@ async function analyzeTimePhotoPayload(
   const endpoints = ["/api/analyze-time-photo", "/.netlify/functions/analyze-time-photo"];
   const maxRounds = 3;
   let lastErrorMessage = "";
+  let lastErrorCode = "";
   let lastHttpStatus = 0;
   let lastRetryable: boolean | undefined = undefined;
   let gotHtmlFallback = false;
@@ -6293,6 +6689,7 @@ async function analyzeTimePhotoPayload(
         }
 
         lastHttpStatus = Number(parsed?.upstreamStatus || resp.status || 0);
+        lastErrorCode = String(parsed?.code || "");
         lastRetryable = typeof parsed?.retryable === "boolean" ? parsed.retryable : undefined;
         lastErrorMessage = parsed?.error || `Photo analysis failed (HTTP ${resp.status}).`;
 
@@ -6300,7 +6697,10 @@ async function analyzeTimePhotoPayload(
           shouldRetryRound = true;
           break;
         }
-        throw new Error(lastErrorMessage);
+        const nonRetryErr: any = new Error(lastErrorMessage);
+        nonRetryErr.code = lastErrorCode;
+        nonRetryErr.httpStatus = lastHttpStatus;
+        throw nonRetryErr;
       } catch (fetchErr: any) {
         const errMsg = fetchErr?.message || "Network error during AI photo scan";
         if (errMsg === lastErrorMessage && !isTransientVisionErrorMessage(errMsg, lastHttpStatus, lastRetryable)) {
@@ -6330,14 +6730,19 @@ async function analyzeTimePhotoPayload(
     );
   }
   const finalErr: any = new Error(lastErrorMessage || "Photo analysis failed");
+  finalErr.code = lastErrorCode;
+  finalErr.httpStatus = lastHttpStatus;
   finalErr.retryable = isTransientVisionErrorMessage(lastErrorMessage, lastHttpStatus, lastRetryable);
   throw finalErr;
 }
 
-async function imageUrlToDataUrl(url: string): Promise<{ dataUrl: string; mimeType: string }> {
+async function fetchImageBlobForRescan(url: string): Promise<Blob> {
   const resp = await fetch(url);
   if (!resp.ok) throw new Error("Could not load saved photo for re-scan.");
-  const blob = await resp.blob();
+  return resp.blob();
+}
+
+async function blobToCompressedDataUrl(blob: Blob): Promise<{ dataUrl: string; mimeType: string }> {
   const file = new File([blob], "rescan.jpg", { type: blob.type || "image/jpeg" });
   const dataUrl = await compressImageToDataUrl(file, 768, 768, 0.78);
   if (!dataUrl || !dataUrl.startsWith("data:image/")) {
@@ -6354,31 +6759,64 @@ export async function rescanTimeLogPhoto(id: string): Promise<void> {
   if (!checkNetwork()) return;
   const log = (state.dtrTimeLogs || []).find((r: any) => String(r.id) === String(id));
   if (!log || !log.image_url) {
-    toast("No photo available to re-scan.");
+    toast("No photo available to scan.");
     return;
   }
   const statusEl = $("timeLogStatus");
-  if (statusEl) statusEl.textContent = "🔄 Re-scanning uploaded photo with AI vision…";
-  toast("🔄 Re-scanning photo with AI vision…");
+  if (statusEl) statusEl.textContent = "🔄 Scanning uploaded photo timestamp…";
+  toast("🔄 Scanning photo timestamp…");
 
   try {
     const mode: "time_in" | "time_out" = log.mode === "time_out" ? "time_out" : "time_in";
     const modeLabel = mode === "time_out" ? "Time Out" : "Time In";
     const senderName = String(log.sender_name || state.profile?.full_name || "Technician");
     const expectedDate = String(log.work_date || localDateKey(new Date())).slice(0, 10);
-    const { dataUrl, mimeType } = await imageUrlToDataUrl(String(log.image_url));
-    const data = await analyzeTimePhotoPayload(
-      dataUrl,
-      mimeType,
-      mode,
-      expectedDate,
-      senderName,
-      String(log.location || ""),
-      String(log.unit || ""),
-      msg => {
-        if (statusEl) statusEl.textContent = msg;
+    const blob = await fetchImageBlobForRescan(String(log.image_url));
+    const localMetaPromise = extractRealPhotoTimestamp(blob, String(log.image_url));
+
+    let data: Record<string, any> | null = null;
+    let aiErr: any = null;
+    try {
+      const { dataUrl, mimeType } = await blobToCompressedDataUrl(blob);
+      data = await analyzeTimePhotoPayload(
+        dataUrl,
+        mimeType,
+        mode,
+        expectedDate,
+        senderName,
+        String(log.location || ""),
+        String(log.unit || ""),
+        msg => {
+          if (statusEl) statusEl.textContent = msg;
+        }
+      );
+    } catch (err: any) {
+      aiErr = err;
+    }
+
+    const localMeta = await localMetaPromise;
+    if ((!data || !data.hasVisibleTime) && localMeta?.hasVisibleTime) {
+      data = localMeta;
+    }
+
+    if (!data) {
+      if (isAiVisionUnavailableError(aiErr)) {
+        const cleanMsg = "ℹ️ AI Vision credits unavailable — tap 🕒 Set Time to confirm timestamp.";
+        if (!String(log.id).startsWith("notice:") && !runtime.dtrTimeLogsTableMissing) {
+          await runtime.client
+            .from("dtr_time_logs")
+            .update({ ai_summary: cleanMsg })
+            .eq("id", log.id);
+        }
+        log.ai_summary = cleanMsg;
+        renderTimeLog();
+        if (statusEl) statusEl.textContent = cleanMsg;
+        toast("AI Vision unavailable — enter time below.");
+        openTimeLogManualSetModal(String(log.id));
+        return;
       }
-    );
+      throw aiErr;
+    }
 
     const time24 = String(data.time24 || "").trim();
     const time12 = String(data.time12 || "").trim();
@@ -6387,7 +6825,7 @@ export async function rescanTimeLogPhoto(id: string): Promise<void> {
     const summary = String(data.summary || "").trim();
 
     if (!data.hasVisibleTime || !/^\d{2}:\d{2}$/.test(time24)) {
-      const nextSummary = "⚠️ No clear timestamp visible on photo (" + (summary || "unreadable clock/watermark") + ")";
+      const nextSummary = "⚠️ No clear timestamp visible on photo — tap 🕒 Set Time to enter manually.";
       let dbUpdated = false;
       if (!String(log.id).startsWith("notice:") && !runtime.dtrTimeLogsTableMissing) {
         const { data: updRows, error: updErr } = await runtime.client
@@ -6403,8 +6841,9 @@ export async function rescanTimeLogPhoto(id: string): Promise<void> {
         log.ai_summary = nextSummary;
         renderTimeLog();
       }
-      if (statusEl) statusEl.textContent = "Re-scan complete: no clear timestamp found in photo.";
-      toast("No clear timestamp found in photo.");
+      if (statusEl) statusEl.textContent = "Scan complete: no clear timestamp found — enter manually.";
+      toast("No clear timestamp found — enter time manually.");
+      openTimeLogManualSetModal(String(log.id));
       return;
     }
 
@@ -6421,7 +6860,8 @@ export async function rescanTimeLogPhoto(id: string): Promise<void> {
     const in12 = slotResult.savedTimeIn ? (fmtTime12h(slotResult.savedTimeIn) || slotResult.savedTimeIn) : "—";
     const out12 = slotResult.savedTimeOut ? (fmtTime12h(slotResult.savedTimeOut) || slotResult.savedTimeOut) : "—";
     const slotText = `Time In: ${in12} | Time Out: ${out12}`;
-    const aiReadingMsg = `Done reading! AI verified ${modeLabel}: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) and updated DTR (${slotText}).${summary ? " " + summary : ""}`;
+    const srcLabel = (data as any).source ? "Verified" : "AI verified";
+    const aiReadingMsg = `Done reading! ${srcLabel} ${modeLabel}: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) and updated DTR (${slotText}).${summary ? " " + summary : ""}`;
 
     let dbUpdated = false;
     if (String(log.id).startsWith("notice:") && log.app_notification_id) {
@@ -6443,7 +6883,7 @@ export async function rescanTimeLogPhoto(id: string): Promise<void> {
         .from("app_notifications")
         .update({
           body: buildTimeLogAppNoticeBody(
-            `AI Reading: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) · Site: ${detectedLoc}`,
+            `Photo Reading: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) · Site: ${detectedLoc}`,
             updatedMeta
           ),
         })
@@ -6481,13 +6921,14 @@ export async function rescanTimeLogPhoto(id: string): Promise<void> {
     }
     renderDtrLiveStatus();
     if (statusEl) {
-      statusEl.textContent = `✅ Re-scan complete! Filled ${modeLabel} (${time12 || fmtTime12h(time24) || time24}) · ${slotText}`;
+      statusEl.textContent = `✅ Scan complete! Filled ${modeLabel} (${time12 || fmtTime12h(time24) || time24}) · ${slotText}`;
     }
-    toast(`✅ Re-scanned & saved ${modeLabel} (${time12 || fmtTime12h(time24) || time24})!`);
+    toast(`✅ Verified & saved ${modeLabel} (${time12 || fmtTime12h(time24) || time24})!`);
   } catch (err: any) {
-    const msg = err?.message || "Could not re-scan photo";
-    if (statusEl) statusEl.textContent = "Re-scan failed: " + msg;
-    toast("Re-scan failed: " + msg);
+    const msg = err?.message || "Could not scan photo";
+    if (statusEl) statusEl.textContent = "Scan paused — tap 🕒 Set Time to fill DTR.";
+    toast("Tap 🕒 Set Time to enter photo timestamp: " + msg);
+    openTimeLogManualSetModal(String(log.id));
   }
 }
 
@@ -6538,6 +6979,7 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
 
   try {
     const isTimemarkHq = /^timemark-/i.test(file.name || "");
+    const localMetaTask = extractRealPhotoTimestamp(file, file.name);
 
     const uploadStorageTask = (async () => {
       const uploadFile = isTimemarkHq && file.size <= 10 * 1024 * 1024
@@ -6574,20 +7016,25 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
       );
     })();
 
-    const [uploadSettled, aiSettled] = await Promise.allSettled([uploadStorageTask, aiAnalyzeTask]);
-    if (uploadSettled.status !== "fulfilled") {
-      throw uploadSettled.reason;
+    const [uploadSettled, aiSettled, localMeta] = await Promise.all([
+      uploadStorageTask.then(v => ({ ok: true as const, v }), e => ({ ok: false as const, e })),
+      aiAnalyzeTask.then(v => ({ ok: true as const, v }), e => ({ ok: false as const, e })),
+      localMetaTask,
+    ]);
+    if (!uploadSettled.ok) {
+      throw uploadSettled.e;
     }
-    const publicImageUrl = uploadSettled.value;
+    const publicImageUrl = uploadSettled.v;
 
-    if (aiSettled.status !== "fulfilled") {
-      const aiErr: any = aiSettled.reason;
+    let resolvedData: Record<string, any> | null = aiSettled.ok ? aiSettled.v : null;
+    if ((!resolvedData || !resolvedData.hasVisibleTime) && localMeta?.hasVisibleTime) {
+      resolvedData = localMeta;
+    }
+
+    if (!resolvedData) {
+      const aiErr: any = !aiSettled.ok ? aiSettled.e : null;
+      const aiUnavailable = isAiVisionUnavailableError(aiErr);
       const aiMsg = aiErr?.message || "AI vision service is temporarily busy.";
-      const isTransient = Boolean(aiErr?.retryable) || isTransientVisionErrorMessage(aiMsg);
-      if (!isTransient) {
-        throw aiErr;
-      }
-
       const fallbackDate = localDateKey(new Date());
       const fallbackLoc = selectedSite || "Field Site";
       await insertTimeLogEntry(
@@ -6599,14 +7046,15 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
           location: fallbackLoc || null,
           unit: selectedUnit || null,
           note: userNote || `Uploaded ${modeLabel} photo`,
-          ai_summary: `⏳ AI vision temporarily busy (${aiMsg}) — tap Re-scan AI to auto-fill DTR.`,
+          ai_summary: aiUnavailable
+            ? "ℹ️ AI Vision credits unavailable — tap 🕒 Set Time to enter timestamp."
+            : `⏳ AI vision temporarily busy (${aiMsg}) — tap 🔄 Re-scan AI or 🕒 Set Time.`,
           image_url: publicImageUrl,
         },
         `${modeIcon} ${modeLabel} — ${senderName}`,
-        `Uploaded ${modeLabel} photo at ${fallbackLoc} (AI timestamp scan queued — tap Re-scan AI).`
+        `Uploaded ${modeLabel} photo at ${fallbackLoc} — tap 🕒 Set Time to confirm DTR slot.`
       );
       const nextMode: "time_in" | "time_out" = mode === "time_in" ? "time_out" : "time_in";
-      const nextLabel = nextMode === "time_out" ? "Time Out" : "Time In";
       if (tmCfg.autoFlipMode) {
         runtime.timeLogModeManual = false;
         setTimeLogMode(nextMode, false);
@@ -6615,14 +7063,20 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
       suppressNotifications();
       removeTempEntry();
       await Promise.all([loadAppNotifications(), loadTimeLogs()]);
+      const savedEntry = (state.dtrTimeLogs || []).find((l: any) => String(l.image_url || "") === String(publicImageUrl));
       if (statusEl) {
-        statusEl.textContent = `📸 Photo saved to feed! AI vision was busy — tap "🔄 Re-scan AI" on the card when ready.`;
+        statusEl.textContent = aiUnavailable
+          ? `📸 Photo saved! Enter timestamp below (AI Vision credits depleted).`
+          : `📸 Photo saved to feed! Tap "🔄 Re-scan AI" or "🕒 Set Time" to fill DTR.`;
       }
-      toast("Photo saved! Tap 🔄 Re-scan AI on the entry to fill DTR.");
+      toast(aiUnavailable ? "📸 Photo saved! Confirm timestamp to fill DTR." : "Photo saved! Tap 🕒 Set Time or 🔄 Re-scan AI.");
+      if (aiUnavailable && savedEntry) {
+        openTimeLogManualSetModal(String(savedEntry.id));
+      }
       return;
     }
 
-    const data = aiSettled.value;
+    const data = resolvedData;
     const time24 = String(data.time24 || "").trim();
     const time12 = String(data.time12 || "").trim();
     const workDate = String(data.dateIso || "").trim() || localDateKey(new Date());
@@ -6639,11 +7093,11 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
           location: detectedLoc || null,
           unit: selectedUnit || null,
           note: userNote || `Uploaded ${modeLabel} photo`,
-          ai_summary: "⚠️ No clear timestamp visible on photo (" + (summary || "unreadable clock/watermark") + ")",
+          ai_summary: "⚠️ No clear timestamp visible on photo — tap 🕒 Set Time to enter manually.",
           image_url: publicImageUrl,
         },
         `${modeIcon} ${modeLabel} — ${senderName}`,
-        `Uploaded ${modeLabel} photo at ${detectedLoc} (no clear timestamp detected by AI).`
+        `Uploaded ${modeLabel} photo at ${detectedLoc} (no clear timestamp detected).`
       );
       const nextMode: "time_in" | "time_out" = mode === "time_in" ? "time_out" : "time_in";
       const nextLabel = nextMode === "time_out" ? "Time Out" : "Time In";
@@ -6671,7 +7125,8 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
     const lockedNote = slotResult.keptLockedTimeOut
       ? ` Time Out stayed locked at ${out12}.`
       : "";
-    const aiReadingMsg = `Done reading! AI verified ${modeLabel}: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) and updated DTR (${slotText}).${lockedNote}${summary ? " " + summary : ""}`;
+    const srcLabel = (data as any).source ? "Verified" : "AI verified";
+    const aiReadingMsg = `Done reading! ${srcLabel} ${modeLabel}: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) and updated DTR (${slotText}).${lockedNote}${summary ? " " + summary : ""}`;
 
     await insertTimeLogEntry(
       {
@@ -6689,7 +7144,7 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
         dtr_entry_id: slotResult.dtrEntryId,
       },
       `${modeIcon} ${modeLabel} — ${senderName}`,
-      `AI Reading: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) · Site: ${detectedLoc}${selectedUnit ? " (" + selectedUnit + ")" : ""} · ${slotResult.keptLockedTimeOut ? `Kept Time Out at ${out12}` : `Filled ${modeLabel} slot`}.`
+      `Photo Reading: ${time12 || fmtTime12h(time24) || time24} (${fmtDay(workDate)}) · Site: ${detectedLoc}${selectedUnit ? " (" + selectedUnit + ")" : ""} · ${slotResult.keptLockedTimeOut ? `Kept Time Out at ${out12}` : `Filled ${modeLabel} slot`}.`
     );
 
     const nextMode: "time_in" | "time_out" = mode === "time_in" ? "time_out" : "time_in";
@@ -6719,9 +7174,9 @@ export async function submitTimeLogPhoto(file: File): Promise<void> {
     renderTimeLog();
     renderHomeShareFeed();
     renderTimePicsGallery();
-    const msg = err?.message || "Could not analyze photo";
-    if (statusEl) statusEl.textContent = "Failed: " + msg;
-    toast("Photo analysis error: " + msg);
+    const msg = err?.message || "Could not upload photo";
+    if (statusEl) statusEl.textContent = "Upload paused: " + msg;
+    toast("Photo upload error: " + msg);
   }
 }
 
@@ -8678,13 +9133,22 @@ export async function captureTimemarkPhoto(): Promise<void> {
       ctx.restore();
     }
 
-    const blob = await new Promise<Blob | null>(resolve =>
+    const rawBlob = await new Promise<Blob | null>(resolve =>
       canvas.toBlob(b => resolve(b), "image/jpeg", spec.quality)
     );
-    if (!blob) {
+    if (!rawBlob) {
       toast("Could not capture image.");
       return;
     }
+    const stamp24 = `${String(d.now.getHours()).padStart(2, "0")}:${String(d.now.getMinutes()).padStart(2, "0")}`;
+    const blob = await embedTimestampCommentIntoJpegBlob(rawBlob, {
+      time24: stamp24,
+      time12: d.timeShort,
+      dateIso: localDateKey(d.now),
+      locationText: addressFull,
+      mode: runtime.timeLogMode,
+      photoCode: timemarkPhotoCode,
+    });
     const prevUrl = timemarkLastPreviewUrl;
     timemarkLastPreviewUrl = URL.createObjectURL(blob);
     if (prevUrl && prevUrl.startsWith("blob:")) {
@@ -11366,11 +11830,24 @@ export async function loadUserLauncherPrefs(): Promise<void> {
   } catch {}
   if (runtime.launcherPrefsTableMissing || !navigator.onLine) return;
   try {
-    const { data, error } = await runtime.client
+    let data: any = null;
+    let error: any = null;
+    const fullRes = await runtime.client
       .from("user_launcher_prefs")
-      .select("recent_tabs")
+      .select("recent_tabs, notification_sound_source, notification_sound_name, notification_alert_duration_sec, custom_ringtone_name, push_on_notifications, vibration_enabled")
       .eq("user_id", state.userId)
       .maybeSingle();
+    data = fullRes.data;
+    error = fullRes.error;
+    if (error && /column .* does not exist|schema cache/i.test(String(error.message || ""))) {
+      const baseRes = await runtime.client
+        .from("user_launcher_prefs")
+        .select("recent_tabs")
+        .eq("user_id", state.userId)
+        .maybeSingle();
+      data = baseRes.data;
+      error = baseRes.error;
+    }
     if (error) {
       if (isMissingTableError(error)) runtime.launcherPrefsTableMissing = true;
       return;
@@ -11378,6 +11855,43 @@ export async function loadUserLauncherPrefs(): Promise<void> {
     if (Array.isArray(data?.recent_tabs) && data.recent_tabs.length) {
       runtime.recentDrawerTabs = data.recent_tabs.map(String).slice(0, 8);
       try { localStorage.setItem(getLocalLauncherRecentKey(), JSON.stringify(runtime.recentDrawerTabs)); } catch {}
+    }
+    if (data && typeof data === "object") {
+      try {
+        if (data.notification_sound_source && !localStorage.getItem("eesi-sound-source")) {
+          localStorage.setItem("eesi-sound-source", String(data.notification_sound_source));
+        }
+        if (data.notification_sound_name && !localStorage.getItem("eesi-sound")) {
+          localStorage.setItem("eesi-sound", String(data.notification_sound_name));
+          const sel = $("settingSound") as HTMLSelectElement | null;
+          if (sel) sel.value = String(data.notification_sound_name);
+        }
+        if (Number.isFinite(Number(data.notification_alert_duration_sec))) {
+          const durStr = String(data.notification_alert_duration_sec);
+          const isCustom = (localStorage.getItem("eesi-sound-source") || data.notification_sound_source) === "custom";
+          const key = isCustom ? "eesi-custom-alert-duration" : "eesi-alert-duration";
+          if (!localStorage.getItem(key)) {
+            localStorage.setItem(key, durStr);
+            const durEl = $(isCustom ? "settingCustomAlertDuration" : "settingAlertDuration") as HTMLSelectElement | null;
+            if (durEl) durEl.value = durStr;
+          }
+        }
+        if (data.custom_ringtone_name && !localStorage.getItem("eesi-custom-ringtone-name")) {
+          localStorage.setItem("eesi-custom-ringtone-name", String(data.custom_ringtone_name));
+        }
+        if (typeof data.push_on_notifications === "boolean" && !localStorage.getItem("eesi-push-on")) {
+          const v = data.push_on_notifications ? "on" : "off";
+          localStorage.setItem("eesi-push-on", v);
+          const el = $("settingPushAlways") as HTMLSelectElement | null;
+          if (el) el.value = v;
+        }
+        if (typeof data.vibration_enabled === "boolean" && !localStorage.getItem("eesi-vibration")) {
+          const v = data.vibration_enabled ? "on" : "off";
+          localStorage.setItem("eesi-vibration", v);
+          const el = $("settingVibration") as HTMLSelectElement | null;
+          if (el) el.value = v;
+        }
+      } catch {}
     }
   } catch {}
 }

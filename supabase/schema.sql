@@ -2747,4 +2747,101 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.save_phone_model_and_dtr_prefs(TEXT, BOOLEAN, TEXT, TEXT) TO authenticated;
 
+/* ============================================================================
+   32. NOTIFICATION MUSIC, PUSH-ON PREFERENCES & PHOTO EXIF/MANUAL FALLBACK
+   ============================================================================ */
+ALTER TABLE public.user_launcher_prefs
+  ADD COLUMN IF NOT EXISTS notification_sound_source TEXT NOT NULL DEFAULT 'built-in',
+  ADD COLUMN IF NOT EXISTS notification_sound_name TEXT NOT NULL DEFAULT 'melody',
+  ADD COLUMN IF NOT EXISTS notification_alert_duration_sec INTEGER NOT NULL DEFAULT 15,
+  ADD COLUMN IF NOT EXISTS custom_ringtone_name TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS push_on_notifications BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS vibration_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+
+ALTER TABLE public.push_subscriptions
+  ADD COLUMN IF NOT EXISTS sound_source TEXT NOT NULL DEFAULT 'built-in',
+  ADD COLUMN IF NOT EXISTS alert_duration_sec INTEGER NOT NULL DEFAULT 15,
+  ADD COLUMN IF NOT EXISTS custom_ringtone_name TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS push_on_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+
+COMMENT ON COLUMN public.dtr_time_logs.ai_scan_status IS
+  'Supported values: verified, exif_verified, manual_needed, manual_verified, pending, failed';
+
+CREATE OR REPLACE FUNCTION public.save_notification_music_prefs(
+  p_sound_source TEXT DEFAULT 'built-in',
+  p_sound_name TEXT DEFAULT 'melody',
+  p_alert_duration_sec INTEGER DEFAULT 15,
+  p_custom_ringtone_name TEXT DEFAULT '',
+  p_push_on BOOLEAN DEFAULT TRUE,
+  p_vibration_enabled BOOLEAN DEFAULT TRUE
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_source TEXT;
+  v_sound TEXT;
+  v_dur INTEGER;
+  v_ring TEXT;
+  v_push_on BOOLEAN;
+  v_vib BOOLEAN;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN;
+  END IF;
+
+  v_source := CASE WHEN LOWER(COALESCE(p_sound_source, '')) = 'custom' THEN 'custom' ELSE 'built-in' END;
+  v_sound := LEFT(COALESCE(NULLIF(TRIM(p_sound_name), ''), 'melody'), 40);
+  v_dur := GREATEST(0, LEAST(120, COALESCE(p_alert_duration_sec, 15)));
+  v_ring := LEFT(COALESCE(TRIM(p_custom_ringtone_name), ''), 160);
+  v_push_on := COALESCE(p_push_on, TRUE);
+  v_vib := COALESCE(p_vibration_enabled, TRUE);
+
+  INSERT INTO public.user_launcher_prefs (
+    user_id,
+    notification_sound_source,
+    notification_sound_name,
+    notification_alert_duration_sec,
+    custom_ringtone_name,
+    push_on_notifications,
+    vibration_enabled,
+    updated_at
+  )
+  VALUES (
+    auth.uid(),
+    v_source,
+    v_sound,
+    v_dur,
+    v_ring,
+    v_push_on,
+    v_vib,
+    NOW()
+  )
+  ON CONFLICT (user_id) DO UPDATE SET
+    notification_sound_source = EXCLUDED.notification_sound_source,
+    notification_sound_name = EXCLUDED.notification_sound_name,
+    notification_alert_duration_sec = EXCLUDED.notification_alert_duration_sec,
+    custom_ringtone_name = EXCLUDED.custom_ringtone_name,
+    push_on_notifications = EXCLUDED.push_on_notifications,
+    vibration_enabled = EXCLUDED.vibration_enabled,
+    updated_at = NOW();
+
+  UPDATE public.push_subscriptions
+  SET
+    sound_name = v_sound,
+    sound_source = v_source,
+    alert_duration_sec = v_dur,
+    custom_ringtone_name = v_ring,
+    push_on_enabled = v_push_on,
+    vibration_enabled = v_vib,
+    updated_at = NOW()
+  WHERE user_id = auth.uid();
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.save_notification_music_prefs(TEXT, TEXT, INTEGER, TEXT, BOOLEAN, BOOLEAN) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';
+

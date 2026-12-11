@@ -238,6 +238,9 @@ export function showDailyVerse(): void {
 }
 
 /* ==================== BACKGROUND PUSH & NOTIFICATIONS ==================== */
+let lastSystemPushKey = "";
+let lastSystemPushAt = 0;
+
 export function requestNotificationPermission(): void {
   if (!("Notification" in window)) return;
   if (Notification.permission !== "granted" && Notification.permission !== "denied") {
@@ -245,22 +248,75 @@ export function requestNotificationPermission(): void {
   }
 }
 
-export async function showBackgroundNotification(title: string, body: string, vibratePattern: number[] = [260, 110, 260, 110, 380]): Promise<void> {
-  if (document.visibilityState === "visible") return;
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
+export interface SystemPushOpts {
+  tag?: string;
+  page?: string;
+  threadId?: string;
+  requireInteraction?: boolean;
+  skipSystemPush?: boolean;
+}
+
+export async function showBackgroundNotification(
+  title: string,
+  body: string,
+  vibratePattern: number[] = [260, 110, 260, 110, 380],
+  opts: SystemPushOpts = {}
+): Promise<boolean> {
+  if (opts.skipSystemPush) return false;
+  const s = notificationSettings();
+  if (!s.enabled) return false;
+  const pushOn = localStorage.getItem("eesi-push-on") !== "off";
+  if (document.visibilityState === "visible" && !pushOn) return false;
+  if (!("Notification" in window) || Notification.permission !== "granted") return false;
+
+  const key = `${title}|${body}`;
+  const now = Date.now();
+  if (key === lastSystemPushKey && now - lastSystemPushAt < 1200) return false;
+  lastSystemPushKey = key;
+  lastSystemPushAt = now;
+
+  const tag = opts.tag || "eesi-notif-" + (now % 100000);
+  const notifData = {
+    page: opts.page || "notices",
+    threadId: opts.threadId || null,
+  };
+
   if ("serviceWorker" in navigator) {
     try {
-      const registration = await navigator.serviceWorker.ready;
-      await registration.showNotification(title, {
-        body,
-        icon: "/pwa-192x192.png",
-        badge: "/pwa-192x192.png",
-        vibrate: notificationSettings().vibration ? vibratePattern : undefined,
-        silent: false,
-        tag: "eesi-notification",
-        renotify: true,
-      } as NotificationOptions);
+      const reg = await ensurePushSwRegistration();
+      if (reg && typeof reg.showNotification === "function") {
+        await reg.showNotification(title, {
+          body,
+          icon: "/pwa-192x192.png",
+          badge: "/pwa-192x192.png",
+          vibrate: s.vibration ? vibratePattern : undefined,
+          silent: false,
+          tag,
+          renotify: true,
+          requireInteraction: !!opts.requireInteraction,
+          data: notifData,
+        } as NotificationOptions);
+        return true;
+      }
     } catch {}
+  }
+
+  try {
+    const n = new Notification(title, {
+      body,
+      icon: "/pwa-192x192.png",
+      tag,
+    });
+    n.onclick = () => {
+      try { window.focus(); } catch {}
+      stopSettingSound();
+      if (notifData.threadId) void openPushThread(notifData.threadId);
+      else if (notifData.page) hooks.go?.(notifData.page);
+      n.close();
+    };
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -276,25 +332,28 @@ export async function showShiftReminderNotification(
   const tag = "eesi-shift-30m-" + (scheduleId || "upcoming");
   if ("serviceWorker" in navigator) {
     try {
-      const registration = await navigator.serviceWorker.ready;
-      await registration.showNotification(title, {
-        body,
-        icon: "/pwa-192x192.png",
-        badge: "/pwa-192x192.png",
-        vibrate: s.vibration ? vibratePattern : undefined,
-        silent: false,
-        tag,
-        renotify: true,
-        requireInteraction: true,
-        data: { page: "schedule", scheduleId },
-      } as NotificationOptions);
-      return;
+      const registration = await ensurePushSwRegistration();
+      if (registration && typeof registration.showNotification === "function") {
+        await registration.showNotification(title, {
+          body,
+          icon: "/pwa-192x192.png",
+          badge: "/pwa-192x192.png",
+          vibrate: s.vibration ? vibratePattern : undefined,
+          silent: false,
+          tag,
+          renotify: true,
+          requireInteraction: true,
+          data: { page: "schedule", scheduleId },
+        } as NotificationOptions);
+        return;
+      }
     } catch {}
   }
   try {
     const n = new Notification(title, { body, icon: "/pwa-192x192.png", tag });
     n.onclick = () => {
       window.focus();
+      stopSettingSound();
       hooks.go?.("schedule");
       n.close();
     };
@@ -356,7 +415,7 @@ async function ensurePushSwRegistration(): Promise<ServiceWorkerRegistration | n
       reg = await navigator.serviceWorker.register("/push-sw.js");
     }
     const readyPromise = navigator.serviceWorker.ready.catch(() => null);
-    const timeoutPromise = new Promise<null>(res => setTimeout(() => res(null), 2800));
+    const timeoutPromise = new Promise<null>(res => setTimeout(() => res(null), 1600));
     const readyReg = await Promise.race([readyPromise, timeoutPromise]);
     return readyReg || reg || null;
   } catch {
@@ -364,23 +423,71 @@ async function ensurePushSwRegistration(): Promise<ServiceWorkerRegistration | n
   }
 }
 
+export async function testPushNotificationNow(): Promise<void> {
+  unlockSharedAudio();
+  localStorage.setItem("eesi-notifications", "on");
+  localStorage.setItem("eesi-push-on", "on");
+  const sn = $("settingNotifications") as HTMLInputElement | null;
+  const spa = $("settingPushAlways") as HTMLInputElement | null;
+  if (sn) sn.checked = true;
+  if (spa) spa.checked = true;
+
+  if ("Notification" in window && Notification.permission !== "granted") {
+    try { await Notification.requestPermission(); } catch {}
+  }
+
+  playSettingSound(false);
+  if (notificationSettings().vibration && "vibrate" in navigator) {
+    try { navigator.vibrate([220, 90, 220]); } catch {}
+  }
+
+  const pushed = await showBackgroundNotification(
+    "🔔 EESI Push-On Notification",
+    "Notification music, push banner & vibration are active!",
+    [220, 90, 220],
+    { tag: "eesi-push-test-" + Date.now(), page: "notices" }
+  );
+
+  if (pushed) {
+    toast("📲 Push-On Notification & music sent!");
+  } else if ("Notification" in window && Notification.permission === "denied") {
+    toast("🔊 Music active! Browser blocked pop-ups — allow notifications in browser site settings for system banners.");
+  } else {
+    toast("🔊 Music alert active!");
+  }
+}
+
 export async function enablePush(silent: boolean): Promise<void> {
   if (!state.userId) return;
   unlockSharedAudio();
 
-  const activateLocalAlertsFallback = (msg: string) => {
+  const activateLocalAlertsFallback = (msg: string, fireTestPush = false) => {
     localStorage.setItem("eesi-notifications", "on");
+    localStorage.setItem("eesi-push-on", "on");
     const sn = $("settingNotifications") as HTMLInputElement | null;
+    const spa = $("settingPushAlways") as HTMLInputElement | null;
     if (sn) sn.checked = true;
+    if (spa) spa.checked = true;
+    syncNotificationMusicPrefsToDb();
     if (!silent) {
-      playSettingSound(true);
-      if ("vibrate" in navigator) navigator.vibrate([180, 80, 180]);
+      playSettingSound(false);
+      if ("vibrate" in navigator) {
+        try { navigator.vibrate([180, 80, 180]); } catch {}
+      }
+      if (fireTestPush) {
+        void showBackgroundNotification(
+          "🔔 EESI Push-On Enabled",
+          "Notification music & push alerts are active.",
+          [180, 80, 180],
+          { tag: "eesi-push-enabled" }
+        );
+      }
       toast(msg);
     }
   };
 
   if (!("Notification" in window)) {
-    activateLocalAlertsFallback("In-app sound & vibration alerts enabled.");
+    activateLocalAlertsFallback("In-app music & vibration alerts enabled.");
     return;
   }
 
@@ -395,28 +502,29 @@ export async function enablePush(silent: boolean): Promise<void> {
   }
 
   if (perm === "denied") {
-    activateLocalAlertsFallback("Browser blocked pop-ups — in-app sound & vibration alerts stay active.");
+    activateLocalAlertsFallback("Browser blocked pop-ups — in-app music & vibration alerts stay active.");
     return;
   }
 
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
     activateLocalAlertsFallback(
       window.self !== window.top
-        ? "Notifications, sound & vibration enabled! (Open outside preview for lock-screen Web Push.)"
-        : "Notifications, sound & vibration enabled! (Add to Home Screen on iOS for lock-screen Push.)"
+        ? "Push-On Notification & music enabled! (Open in browser/installed app for lock-screen Push.)"
+        : "Push-On Notification & music enabled!",
+      true
     );
     return;
   }
 
   if (!PUSH_READY) {
-    activateLocalAlertsFallback("Notifications, sound & vibration enabled!");
+    activateLocalAlertsFallback("Push-On Notification, music & vibration enabled!", true);
     return;
   }
 
   try {
     const reg = await ensurePushSwRegistration();
     if (!reg || !reg.pushManager) {
-      activateLocalAlertsFallback("Browser notifications, sound & vibration enabled!");
+      activateLocalAlertsFallback("Browser Push-On Notification, music & vibration enabled!", true);
       return;
     }
     let sub = await reg.pushManager.getSubscription();
@@ -428,11 +536,25 @@ export async function enablePush(silent: boolean): Promise<void> {
     }
     await savePushSubscription(sub);
     localStorage.setItem("eesi-notifications", "on");
+    localStorage.setItem("eesi-push-on", "on");
     const sn = $("settingNotifications") as HTMLInputElement | null;
+    const spa = $("settingPushAlways") as HTMLInputElement | null;
     if (sn) sn.checked = true;
-    if (!silent) toast("Background Push, sound & vibration notifications enabled!");
+    if (spa) spa.checked = true;
+    syncNotificationMusicPrefsToDb();
+    void syncAndroidDevicePrefsToDb(isStandaloneMode());
+    if (!silent) {
+      playSettingSound(false);
+      await showBackgroundNotification(
+        "🔔 EESI Push-On Notification Active",
+        "Push alerts, notification music & vibration are active!",
+        [200, 90, 200],
+        { tag: "eesi-push-ready" }
+      );
+      toast("Push-On Notifications, music & vibration enabled!");
+    }
   } catch {
-    activateLocalAlertsFallback("Notifications, sound & vibration enabled!");
+    activateLocalAlertsFallback("Push-On Notification, music & vibration enabled!", true);
   }
 }
 
@@ -481,14 +603,16 @@ export function toggleSettingsMenu(): void {
 }
 
 function setSoundSource(source: string): void {
-  localStorage.setItem("eesi-sound-source", source);
-  const useCustom = source === "custom";
+  const clean = source === "custom" ? "custom" : "built-in";
+  localStorage.setItem("eesi-sound-source", clean);
+  const useCustom = clean === "custom";
   $("builtInSoundPanel")?.classList.toggle("hidden", useCustom);
   $("customSoundPanel")?.classList.toggle("hidden", !useCustom);
   $("builtInSoundChoice")?.classList.toggle("btn", !useCustom);
   $("builtInSoundChoice")?.classList.toggle("gray", useCustom);
   $("customSoundChoice")?.classList.toggle("btn", useCustom);
   $("customSoundChoice")?.classList.toggle("gray", !useCustom);
+  void refreshCustomRingtoneLabel();
 }
 
 const RINGTONE_DB = "eesi-ringtones";
@@ -531,6 +655,30 @@ async function clearRingtoneFromDB(userId: string): Promise<boolean> {
   });
 }
 
+export async function refreshCustomRingtoneLabel(): Promise<void> {
+  const lbl = $("customRingtoneSavedLabel");
+  if (!lbl) return;
+  const inputFile = ($("settingSoundFile") as HTMLInputElement | null)?.files?.[0];
+  if (inputFile) {
+    lbl.textContent = "🎵 Selected: " + inputFile.name;
+    try { localStorage.setItem("eesi-custom-ringtone-name", inputFile.name); } catch {}
+    return;
+  }
+  if (state.userId) {
+    try {
+      const saved = await loadRingtoneFromDB(state.userId);
+      if (saved && saved.name) {
+        lbl.textContent = "🎵 Saved music: " + saved.name;
+        try { localStorage.setItem("eesi-custom-ringtone-name", String(saved.name)); } catch {}
+        return;
+      }
+    } catch {}
+  }
+  const fallbackName = localStorage.getItem("eesi-custom-ringtone-name") || "";
+  lbl.textContent = fallbackName ? "🎵 Saved music: " + fallbackName : "No custom audio saved yet";
+}
+
+const SILENT_UNLOCK_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 let settingSoundTimer: any = null;
 let settingSoundTimeout: any = null;
 let customSoundUrl: string | null = null;
@@ -538,6 +686,17 @@ let customSoundAudio: HTMLAudioElement | null = null;
 let settingVibrationTimer: any = null;
 let sharedAudioContext: AudioContext | null = null;
 let audioUnlockWired = false;
+let htmlAudioUnlocked = false;
+let soundSessionToken = 0;
+
+function getOrCreateSharedAudioEl(): HTMLAudioElement | null {
+  if (typeof Audio === "undefined") return null;
+  if (!customSoundAudio) {
+    customSoundAudio = new Audio();
+    customSoundAudio.preload = "auto";
+  }
+  return customSoundAudio;
+}
 
 function getOrCreateAudioContext(): AudioContext | null {
   const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
@@ -553,6 +712,27 @@ export function unlockSharedAudio(): void {
   if (ctx && ctx.state === "suspended") {
     ctx.resume().catch(() => {});
   }
+  if (!htmlAudioUnlocked) {
+    const el = getOrCreateSharedAudioEl();
+    if (el && !el.src) {
+      try {
+        el.src = SILENT_UNLOCK_WAV;
+        el.volume = 0.01;
+        const p = el.play();
+        if (p && typeof p.then === "function") {
+          p.then(() => {
+            try {
+              el.pause();
+              el.currentTime = 0;
+              el.removeAttribute("src");
+              el.volume = 1;
+            } catch {}
+            htmlAudioUnlocked = true;
+          }).catch(() => {});
+        }
+      } catch {}
+    }
+  }
 }
 
 function wireAudioGestureUnlock(): void {
@@ -567,75 +747,201 @@ function wireAudioGestureUnlock(): void {
 }
 
 export function stopSettingSound(): void {
+  soundSessionToken++;
   clearInterval(settingSoundTimer);
   clearTimeout(settingSoundTimeout);
   clearInterval(settingVibrationTimer);
   settingSoundTimer = null;
   settingSoundTimeout = null;
   settingVibrationTimer = null;
-  if ("vibrate" in navigator) navigator.vibrate(0);
-  if (customSoundAudio) { customSoundAudio.pause(); customSoundAudio.currentTime = 0; customSoundAudio = null; }
-  if (customSoundUrl) { URL.revokeObjectURL(customSoundUrl); customSoundUrl = null; }
+  if ("vibrate" in navigator) {
+    try { navigator.vibrate(0); } catch {}
+  }
+  if (customSoundAudio) {
+    try {
+      customSoundAudio.onended = null;
+      customSoundAudio.onerror = null;
+      customSoundAudio.pause();
+      customSoundAudio.currentTime = 0;
+      customSoundAudio.loop = false;
+      customSoundAudio.removeAttribute("src");
+      customSoundAudio.load();
+    } catch {}
+  }
+  if (customSoundUrl) {
+    try { URL.revokeObjectURL(customSoundUrl); } catch {}
+    customSoundUrl = null;
+  }
 }
 
 export function notificationSettings() {
   return {
     enabled: localStorage.getItem("eesi-notifications") !== "off",
+    pushAlways: localStorage.getItem("eesi-push-on") !== "off",
     vibration: localStorage.getItem("eesi-vibration") !== "off",
   };
 }
 
 function saveNotificationSettings(): void {
   const notifEl = $("settingNotifications") as HTMLInputElement | null;
+  const pushEl = $("settingPushAlways") as HTMLInputElement | null;
   const vibEl = $("settingVibration") as HTMLInputElement | null;
   localStorage.setItem("eesi-notifications", notifEl?.checked ? "on" : "off");
+  localStorage.setItem("eesi-push-on", pushEl?.checked ? "on" : "off");
   localStorage.setItem("eesi-vibration", vibEl?.checked ? "on" : "off");
   if (!vibEl?.checked && "vibrate" in navigator) navigator.vibrate(0);
-  toast("Notification settings saved");
+  syncNotificationMusicPrefsToDb();
+  void syncAndroidDevicePrefsToDb(isStandaloneMode());
+  toast("Notification & push settings saved");
 }
 
-function startVibrationPattern(durationSeconds: number): boolean {
+function startVibrationPattern(durationSeconds: number, token: number): boolean {
   const settings = notificationSettings();
   if (!settings.vibration || !("vibrate" in navigator)) return false;
-  navigator.vibrate([250, 150, 250]);
+  try { navigator.vibrate([250, 150, 250]); } catch {}
   clearInterval(settingVibrationTimer);
-  settingVibrationTimer = setInterval(() => navigator.vibrate([250, 150, 250]), 700);
+  settingVibrationTimer = setInterval(() => {
+    if (token !== soundSessionToken) {
+      clearInterval(settingVibrationTimer);
+      settingVibrationTimer = null;
+      return;
+    }
+    try { navigator.vibrate([250, 150, 250]); } catch {}
+  }, 750);
   if (durationSeconds > 0 && !settingSoundTimeout) {
     settingSoundTimeout = setTimeout(stopSettingSound, durationSeconds * 1000);
   }
   return true;
 }
 
-async function playCustomSettingSound(): Promise<boolean> {
+const BUILTIN_PATTERNS: Record<string, { notes: number[]; stepSec: number; wave: OscillatorType }> = {
+  melody: { notes: [523.25, 659.25, 783.99, 1046.5, 783.99, 880, 1046.5, 1318.5], stepSec: 0.14, wave: "triangle" },
+  marimba_song: { notes: [587.33, 739.99, 880, 1174.66, 880, 739.99, 659.25, 880], stepSec: 0.16, wave: "sine" },
+  classic: { notes: [659.25, 783.99, 987.77, 783.99, 659.25], stepSec: 0.14, wave: "sine" },
+  bright: { notes: [880, 1174.66, 1396.91, 1174.66], stepSec: 0.13, wave: "sine" },
+  digital: { notes: [660, 660, 880, 660], stepSec: 0.13, wave: "square" },
+  retro: { notes: [783.99, 659.25, 523.25, 659.25, 783.99], stepSec: 0.14, wave: "triangle" },
+  soft: { notes: [523.25, 659.25, 783.99, 659.25], stepSec: 0.16, wave: "sine" },
+  bell: { notes: [783.99, 987.77, 1174.66, 987.77], stepSec: 0.16, wave: "sine" },
+};
+
+function playBuiltInSound(choice: string, effectiveDuration: number, silent: boolean, token: number): boolean {
+  const ctx = getOrCreateAudioContext();
+  if (!ctx) {
+    if (!silent) toast("Sound preview is not supported in this browser.");
+    return false;
+  }
+  const spec = BUILTIN_PATTERNS[choice] || BUILTIN_PATTERNS.melody;
+  const playPattern = () => {
+    if (token !== soundSessionToken || !ctx || ctx.state === "closed") return;
+    const start = ctx.currentTime;
+    spec.notes.forEach((frequency, index) => {
+      const oscillator = ctx.createOscillator();
+      const overtone = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const overGain = ctx.createGain();
+      const noteStart = start + index * spec.stepSec;
+      const noteEnd = noteStart + Math.max(0.11, spec.stepSec - 0.02);
+      oscillator.type = spec.wave;
+      oscillator.frequency.setValueAtTime(frequency, noteStart);
+      overtone.type = "sine";
+      overtone.frequency.setValueAtTime(frequency * 2, noteStart);
+      const peak = spec.wave === "square" ? 0.08 : 0.15;
+      gain.gain.setValueAtTime(0.001, noteStart);
+      gain.gain.exponentialRampToValueAtTime(peak, noteStart + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, noteEnd);
+      overGain.gain.setValueAtTime(0.001, noteStart);
+      overGain.gain.exponentialRampToValueAtTime(0.035, noteStart + 0.015);
+      overGain.gain.exponentialRampToValueAtTime(0.001, noteEnd);
+      oscillator.connect(gain);
+      overtone.connect(overGain);
+      gain.connect(ctx.destination);
+      overGain.connect(ctx.destination);
+      oscillator.start(noteStart);
+      oscillator.stop(noteEnd);
+      overtone.start(noteStart);
+      overtone.stop(noteEnd);
+    });
+  };
+  const cycleMs = Math.round(spec.notes.length * spec.stepSec * 1000) + 320;
+  const runSound = () => {
+    if (token !== soundSessionToken || ctx.state !== "running") return;
+    playPattern();
+    if (effectiveDuration * 1000 > cycleMs) {
+      settingSoundTimer = setInterval(() => {
+        if (token !== soundSessionToken) {
+          clearInterval(settingSoundTimer);
+          settingSoundTimer = null;
+          return;
+        }
+        playPattern();
+      }, cycleMs);
+    }
+  };
+  if (ctx.state === "running") {
+    runSound();
+  } else {
+    ctx.resume().then(runSound).catch(() => {});
+  }
+  return true;
+}
+
+async function playCustomSettingSound(token: number, effectiveDuration: number, silent: boolean): Promise<boolean> {
   if (!state.userId) return false;
   const soundInput = $("settingSoundFile") as HTMLInputElement | null;
-  let file = soundInput?.files?.[0];
+  let file: File | Blob | undefined = soundInput?.files?.[0];
   if (!file) {
     try {
       const saved = await loadRingtoneFromDB(state.userId);
+      if (token !== soundSessionToken) return false;
       if (!saved || !saved.blob) return false;
       file = new File([saved.blob], saved.name || "ringtone.mp3", { type: saved.type || "audio/mpeg" });
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   }
-  stopSettingSound();
-  customSoundUrl = URL.createObjectURL(file);
-  customSoundAudio = new Audio(customSoundUrl);
-  const audio = customSoundAudio;
-  const url = customSoundUrl;
-  audio.addEventListener("ended", () => {
-    if (customSoundAudio === audio) { customSoundAudio = null; customSoundUrl = null; URL.revokeObjectURL(url); }
-  }, { once: true });
-  audio.addEventListener("error", () => {
-    if (customSoundAudio === audio) { customSoundAudio = null; customSoundUrl = null; URL.revokeObjectURL(url); }
-    toast("This audio file could not be played.");
-  }, { once: true });
-  audio.play().catch(() => { stopSettingSound(); toast("Could not play the selected audio file."); });
-  return true;
+  if (token !== soundSessionToken) return false;
+
+  const audio = getOrCreateSharedAudioEl();
+  if (!audio) return false;
+  if (customSoundUrl) {
+    try { URL.revokeObjectURL(customSoundUrl); } catch {}
+    customSoundUrl = null;
+  }
+  const url = URL.createObjectURL(file);
+  customSoundUrl = url;
+  audio.src = url;
+  audio.loop = effectiveDuration > 3;
+  audio.volume = 1;
+  audio.currentTime = 0;
+  audio.onended = () => {
+    if (token === soundSessionToken) {
+      stopSettingSound();
+    }
+  };
+  audio.onerror = () => {
+    if (token === soundSessionToken && !silent) {
+      toast("This audio file format could not be played.");
+    }
+  };
+
+  try {
+    await audio.play();
+    htmlAudioUnlocked = true;
+    return true;
+  } catch {
+    if (token !== soundSessionToken) return false;
+    if (!silent) {
+      toast("Tap Preview again to allow custom audio playback.");
+    }
+    return false;
+  }
 }
 
 export function playSettingSound(silent = false): void {
   stopSettingSound();
-  const choice = ($("settingSound") as HTMLSelectElement | null)?.value || localStorage.getItem("eesi-sound") || "bright";
+  const token = soundSessionToken;
+  const choice = ($("settingSound") as HTMLSelectElement | null)?.value || localStorage.getItem("eesi-sound") || "melody";
   const source = localStorage.getItem("eesi-sound-source") || "built-in";
   const durationEl = (source === "custom" ? $("settingCustomAlertDuration") : $("settingAlertDuration")) as HTMLSelectElement | null;
   const duration = Number(durationEl?.value || localStorage.getItem(source === "custom" ? "eesi-custom-alert-duration" : "eesi-alert-duration") || 15);
@@ -645,86 +951,48 @@ export function playSettingSound(silent = false): void {
 
   if (source !== "custom" && choice === "off") {
     if (settings.vibration && "vibrate" in navigator) {
-      startVibrationPattern(duration > 0 ? Math.min(duration, 4) : 3);
+      startVibrationPattern(duration > 0 ? Math.min(duration, 4) : 3, token);
       if (!silent) toast("Vibration preview (sound is off)");
     } else if (!silent) {
-      toast("Choose a built-in sound or turn on vibration.");
+      toast("Choose a notification music or turn on vibration.");
     }
     return;
   }
 
   if (duration === 0) {
     if (settings.vibration && "vibrate" in navigator) {
-      startVibrationPattern(3);
+      startVibrationPattern(3, token);
       if (!silent) toast("Vibration preview (alert duration is off)");
     } else if (!silent) {
-      toast("Choose an alert duration first.");
+      toast("Choose an alert music duration first.");
     }
     return;
   }
 
-  // For background incoming notification chimes, keep chime concise (max ~3.2s) while full preview honors selected duration
-  const effectiveDuration = silent ? Math.min(duration, 3.2) : duration;
+  // Incoming notifications play up to 10s (built-in) or 15s (custom music) unless stopped early; previews play full selected duration.
+  const effectiveDuration = silent ? Math.min(duration, source === "custom" ? 15 : 10) : duration;
 
   if (source === "custom") {
-    playCustomSettingSound().then(started => {
-      if (!started && !silent) toast("No custom ringtone saved. Upload one first.");
+    startVibrationPattern(effectiveDuration, token);
+    settingSoundTimeout = setTimeout(() => {
+      if (token === soundSessionToken) stopSettingSound();
+    }, effectiveDuration * 1000);
+
+    void playCustomSettingSound(token, effectiveDuration, silent).then(started => {
+      if (token !== soundSessionToken || started) return;
+      if (!silent) {
+        toast("No playable custom music saved — playing built-in chime.");
+      }
+      playBuiltInSound(choice === "off" ? "melody" : choice, effectiveDuration, silent, token);
     });
-    settingSoundTimeout = setTimeout(stopSettingSound, effectiveDuration * 1000);
-    startVibrationPattern(effectiveDuration);
     return;
   }
 
-  const ctx = getOrCreateAudioContext();
-  if (!ctx) {
-    startVibrationPattern(effectiveDuration);
-    if (!silent) toast("Sound preview is not supported in this browser.");
-    return;
-  }
-  const patterns: Record<string, number[]> = {
-    classic: [659, 784, 988, 784, 659],
-    bright: [880, 1175, 1397, 1175],
-    digital: [660, 660, 880, 660],
-    retro: [784, 659, 523, 659, 784],
-    soft: [523, 659, 784, 659],
-    bell: [784, 988, 784],
-  };
-  const notes = patterns[choice] || patterns.bright;
-
-  const playPattern = () => {
-    if (!ctx || ctx.state === "closed") return;
-    const start = ctx.currentTime;
-    notes.forEach((frequency, index) => {
-      const oscillator = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const noteStart = start + index * 0.14;
-      const noteEnd = noteStart + 0.12;
-      oscillator.type = choice === "digital" ? "square" : "sine";
-      oscillator.frequency.setValueAtTime(frequency, noteStart);
-      gain.gain.setValueAtTime(0.001, noteStart);
-      gain.gain.exponentialRampToValueAtTime(0.13, noteStart + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, noteEnd);
-      oscillator.connect(gain);
-      gain.connect(ctx.destination);
-      oscillator.start(noteStart);
-      oscillator.stop(noteEnd);
-    });
-  };
-  const runSound = () => {
-    if (ctx.state !== "running") return;
-    playPattern();
-    if (!silent) {
-      settingSoundTimer = setInterval(playPattern, notes.length * 140 + 350);
-    }
-  };
-  if (ctx.state === "running") {
-    runSound();
-  } else {
-    ctx.resume().then(runSound).catch(() => {});
-  }
-
-  startVibrationPattern(effectiveDuration);
-  settingSoundTimeout = setTimeout(stopSettingSound, effectiveDuration * 1000);
+  playBuiltInSound(choice, effectiveDuration, silent, token);
+  startVibrationPattern(effectiveDuration, token);
+  settingSoundTimeout = setTimeout(() => {
+    if (token === soundSessionToken) stopSettingSound();
+  }, effectiveDuration * 1000);
 }
 
 function vibrateForNotification(pattern: number[] = [220, 100, 220]): void {
@@ -743,17 +1011,22 @@ export function triggerAndroidHapticTap(): void {
 }
 
 let lastAlertAt = 0;
-export function triggerAlert(title: string, body: string, vibratePattern: number[] = [220, 100, 220]): void {
+export function triggerAlert(
+  title: string,
+  body: string,
+  vibratePattern: number[] = [220, 100, 220],
+  opts: SystemPushOpts = {}
+): void {
   const s = notificationSettings();
   if (s.enabled && Date.now() - lastAlertAt > 350) {
     lastAlertAt = Date.now();
     vibrateForNotification(vibratePattern);
     playSettingSound(true);
   }
-  showBackgroundNotification(title, body, vibratePattern);
+  void showBackgroundNotification(title, body, vibratePattern, opts);
 }
 
-export function triggerMentionAlert(title: string, body: string): void {
+export function triggerMentionAlert(title: string, body: string, opts: SystemPushOpts = {}): void {
   const mentionPattern = [350, 120, 350, 120, 450];
   const s = notificationSettings();
   lastAlertAt = Date.now();
@@ -763,7 +1036,7 @@ export function triggerMentionAlert(title: string, body: string): void {
   if (s.enabled) {
     playSettingSound(true);
   }
-  showBackgroundNotification(title, body, mentionPattern);
+  void showBackgroundNotification(title, body, mentionPattern, { ...opts, requireInteraction: true });
 }
 
 export function triggerShiftAlert(
@@ -778,7 +1051,7 @@ export function triggerShiftAlert(
     vibrateForNotification(vibratePattern);
     playSettingSound(true);
   }
-  showShiftReminderNotification(title, body, scheduleId, vibratePattern);
+  void showShiftReminderNotification(title, body, scheduleId, vibratePattern);
 }
 
 /* ==================== THEME & DISPLAY SETTINGS ==================== */
@@ -829,6 +1102,30 @@ export function syncPhoneModelPrefsToDb(): void {
         p_auto_clear: false,
         p_theme: themeKey,
         p_atmosphere: atmosKey,
+      })
+    ).catch(() => {});
+  } catch {}
+}
+
+export function syncNotificationMusicPrefsToDb(): void {
+  if (!state.userId || !runtime.client || runtime.launcherPrefsTableMissing || !navigator.onLine) return;
+  try {
+    const source = localStorage.getItem("eesi-sound-source") || "built-in";
+    const soundName = localStorage.getItem("eesi-sound") || "melody";
+    const dur = Number(
+      localStorage.getItem(source === "custom" ? "eesi-custom-alert-duration" : "eesi-alert-duration") || 15
+    );
+    const ringName = localStorage.getItem("eesi-custom-ringtone-name") || "";
+    const pushOn = localStorage.getItem("eesi-push-on") !== "off" && localStorage.getItem("eesi-notifications") !== "off";
+    const vibOn = localStorage.getItem("eesi-vibration") !== "off";
+    void Promise.resolve(
+      runtime.client.rpc("save_notification_music_prefs", {
+        p_sound_source: source,
+        p_sound_name: soundName,
+        p_alert_duration_sec: dur,
+        p_custom_ringtone_name: ringName,
+        p_push_on: pushOn,
+        p_vibration_enabled: vibOn,
       })
     ).catch(() => {});
   } catch {}
@@ -2054,17 +2351,20 @@ export function initPullToReload(): void {
 export function initSettingsWiring(): void {
   wireAudioGestureUnlock();
   const sn = $("settingNotifications") as HTMLInputElement | null;
+  const spa = $("settingPushAlways") as HTMLInputElement | null;
   const sv = $("settingVibration") as HTMLInputElement | null;
   const ss = $("settingSound") as HTMLSelectElement | null;
   const sd = $("settingAlertDuration") as HTMLSelectElement | null;
   const scd = $("settingCustomAlertDuration") as HTMLSelectElement | null;
 
   if (sn) sn.checked = localStorage.getItem("eesi-notifications") !== "off";
+  if (spa) spa.checked = localStorage.getItem("eesi-push-on") !== "off";
   if (sv) sv.checked = localStorage.getItem("eesi-vibration") !== "off";
-  if (ss) ss.value = localStorage.getItem("eesi-sound") || "bright";
+  if (ss) ss.value = localStorage.getItem("eesi-sound") || "melody";
   if (sd) sd.value = localStorage.getItem("eesi-alert-duration") || "15";
   if (scd) scd.value = localStorage.getItem("eesi-custom-alert-duration") || "15";
   setSoundSource(localStorage.getItem("eesi-sound-source") || "built-in");
+  void refreshCustomRingtoneLabel();
 
   $("closeDailyVerseButton")?.addEventListener("click", () => $("dailyVerseOverlay")?.classList.add("hidden"));
 
@@ -2076,7 +2376,8 @@ export function initSettingsWiring(): void {
         triggerAlert(
           String(e.data.title || "EESI Elevators, Inc."),
           String(e.data.body || ""),
-          Array.isArray(e.data.vibrate) ? e.data.vibrate : [260, 110, 260, 110, 380]
+          Array.isArray(e.data.vibrate) ? e.data.vibrate : [260, 110, 260, 110, 380],
+          { skipSystemPush: true }
         );
       }
     });
@@ -2091,21 +2392,36 @@ export function initSettingsWiring(): void {
   ss?.addEventListener("change", () => {
     localStorage.setItem("eesi-sound", ss.value);
     if (ss.value === "off") stopSettingSound();
-    toast("Sound setting saved");
+    syncNotificationMusicPrefsToDb();
+    void syncAndroidDevicePrefsToDb(isStandaloneMode());
+    toast("Notification music saved");
   });
 
-  $("builtInSoundChoice")?.addEventListener("click", () => setSoundSource("built-in"));
-  $("customSoundChoice")?.addEventListener("click", () => setSoundSource("custom"));
+  $("builtInSoundChoice")?.addEventListener("click", () => {
+    setSoundSource("built-in");
+    syncNotificationMusicPrefsToDb();
+  });
+  $("customSoundChoice")?.addEventListener("click", () => {
+    setSoundSource("custom");
+    syncNotificationMusicPrefsToDb();
+  });
 
   const soundFile = $("settingSoundFile") as HTMLInputElement | null;
   soundFile?.addEventListener("change", async () => {
     const file = soundFile.files?.[0];
     if (!file) return;
     if (!state.userId) { toast("Sign in first."); return; }
-    if (!file.type.startsWith("audio/")) { toast("Choose an audio file."); return; }
+    if (!file.type.startsWith("audio/") && !/\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(file.name || "")) {
+      toast("Choose an audio file.");
+      return;
+    }
     try {
       await saveRingtoneToDB(state.userId, file);
-      toast("Custom ringtone saved: " + file.name);
+      localStorage.setItem("eesi-custom-ringtone-name", file.name);
+      setSoundSource("custom");
+      syncNotificationMusicPrefsToDb();
+      playSettingSound(false);
+      toast("🎵 Custom music saved & active: " + file.name);
     } catch (err: any) {
       toast("Could not save ringtone: " + (err?.message || err));
     }
@@ -2114,23 +2430,34 @@ export function initSettingsWiring(): void {
   $("clearSoundFileButton")?.addEventListener("click", async () => {
     stopSettingSound();
     if (soundFile) soundFile.value = "";
+    try { localStorage.removeItem("eesi-custom-ringtone-name"); } catch {}
     if (state.userId) { try { await clearRingtoneFromDB(state.userId); } catch {} }
+    void refreshCustomRingtoneLabel();
+    syncNotificationMusicPrefsToDb();
     toast("Custom ringtone cleared.");
   });
 
   sd?.addEventListener("change", () => {
     localStorage.setItem("eesi-alert-duration", sd.value);
     stopSettingSound();
-    toast("Alert duration saved");
+    syncNotificationMusicPrefsToDb();
+    toast("Alert music duration saved");
   });
 
   scd?.addEventListener("change", () => {
     localStorage.setItem("eesi-custom-alert-duration", scd.value);
     stopSettingSound();
-    toast("Custom ringtone duration saved");
+    syncNotificationMusicPrefsToDb();
+    toast("Custom music duration saved");
   });
 
   sn?.addEventListener("change", saveNotificationSettings);
+  spa?.addEventListener("change", () => {
+    saveNotificationSettings();
+    if (spa.checked && "Notification" in window && Notification.permission !== "granted") {
+      void enablePush(false);
+    }
+  });
   $("enablePushBtn")?.addEventListener("click", () => enablePush(false));
   sv?.addEventListener("change", saveNotificationSettings);
 
